@@ -141,6 +141,9 @@
         window.workoutSoundEngine?.init();
         if (confirm('⚡ FTP自動計測ランプテストを開始しますか？\n\n【テスト仕様】\n・ウォームアップ(100W)から開始し、1分ごとに20Wずつ自動上昇\n・ケイデンスが50rpmを下回ると限界判定で自動終了\n・直前1分間の最大平均パワーの75%から新FTPを算出します')) {
           postAction('startRampTest');
+          if (window.isAutoSwitchProfileEnabled && window.isAutoSwitchProfileEnabled()) {
+            window.switchToTab?.('tabElevation');
+          }
         }
       });
     }
@@ -171,6 +174,9 @@
       window.workoutSoundEngine?.init();
       if (selectedFilePath) {
         postAction('startWorkout', { filePath: selectedFilePath });
+        if (window.isAutoSwitchProfileEnabled && window.isAutoSwitchProfileEnabled()) {
+          window.switchToTab?.('tabElevation');
+        }
       }
     });
 

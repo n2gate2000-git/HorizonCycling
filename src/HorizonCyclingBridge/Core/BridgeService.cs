@@ -35,6 +35,7 @@ namespace HorizonCyclingBridge.Core
         public double Ftp { get; set; } = 200.0;
         public double RiderWeightKg { get; set; } = 70.0;
         public bool FreerideOverlayEnabled { get; set; } = false;
+        public bool AutoSwitchProfileOnWorkout { get; set; } = false;
 
         // リアルタイムメトリクス
         public double Power { get; set; } = 0.0;
@@ -373,6 +374,14 @@ namespace HorizonCyclingBridge.Core
             _config.FreerideOverlayEnabled = enabled;
             ConfigManager.Save(_config);
             Log($"[CONFIG] Freeride Overlay {(enabled ? "Enabled" : "Disabled")}.");
+            PushCurrentSnapshot();
+        }
+
+        public void SetAutoSwitchProfileOnWorkout(bool enabled)
+        {
+            _config.AutoSwitchProfileOnWorkout = enabled;
+            ConfigManager.Save(_config);
+            Log($"[CONFIG] Auto Switch Profile on Workout {(enabled ? "Enabled" : "Disabled")}.");
             PushCurrentSnapshot();
         }
 
@@ -1721,6 +1730,7 @@ namespace HorizonCyclingBridge.Core
                 Ftp = _config.Ftp,
                 RiderWeightKg = _config.RiderWeightKg,
                 FreerideOverlayEnabled = _config.FreerideOverlayEnabled,
+                AutoSwitchProfileOnWorkout = _config.AutoSwitchProfileOnWorkout,
 
                 Power = _currentPower,
                 Wkg = _config.RiderWeightKg > 0 ? Math.Round(_currentPower / _config.RiderWeightKg, 1) : 0.0,

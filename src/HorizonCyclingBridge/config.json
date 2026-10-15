@@ -18,6 +18,7 @@
   "RiderWeightKg": 70,
   "PedalBrakeEnabled": false,
   "FreerideOverlayEnabled": false,
+  "AutoSwitchProfileOnWorkout": false,
   "ProfileRecentDistanceM": 200,
   "Language": "ja",
   "MapOriginX": 0,

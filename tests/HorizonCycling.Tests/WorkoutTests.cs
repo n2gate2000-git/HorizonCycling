@@ -408,12 +408,29 @@ MINUTES PERCENT
             Assert.Equal(70.0, config.RiderWeightKg);
             Assert.False(config.PedalBrakeEnabled);
             Assert.False(config.FreerideOverlayEnabled);
+            Assert.False(config.AutoSwitchProfileOnWorkout);
             Assert.Equal(200, config.ProfileRecentDistanceM);
             Assert.Equal("ja", config.Language);
             Assert.Equal(0.0, config.MapOriginX);
             Assert.Equal(0.0, config.MapOriginZ);
             Assert.Equal(0.263, config.MapScale);
             Assert.True(config.InvertZ);
+        }
+
+        [Fact]
+        public void BridgeService_SetAutoSwitchProfileOnWorkout_ShouldPersistToConfig()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                AutoSwitchProfileOnWorkout = false
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            Assert.False(bridge.Config.AutoSwitchProfileOnWorkout);
+            Assert.False(bridge.GetCurrentSnapshot().AutoSwitchProfileOnWorkout);
+
+            bridge.SetAutoSwitchProfileOnWorkout(true);
+            Assert.True(bridge.Config.AutoSwitchProfileOnWorkout);
+            Assert.True(bridge.GetCurrentSnapshot().AutoSwitchProfileOnWorkout);
         }
 
         [Fact]
@@ -425,6 +442,7 @@ MINUTES PERCENT
             Assert.Equal(0ul, parsed.PowerSourceMacAddress);
             Assert.Equal(200.0, parsed.Ftp);
             Assert.Equal("ja", parsed.Language);
+            Assert.False(parsed.AutoSwitchProfileOnWorkout);
         }
     }
 }

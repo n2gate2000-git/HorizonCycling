@@ -106,6 +106,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingWeight = document.getElementById('settingWeight');
   const settingPedalBrake = document.getElementById('settingPedalBrake');
   const settingFreerideOverlay = document.getElementById('settingFreerideOverlay');
+  const settingAutoSwitchProfile = document.getElementById('settingAutoSwitchProfile');
+  window.isAutoSwitchProfileEnabled = () => settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
+  let lastIsWorkoutActive = false;
   const settingMapScale = document.getElementById('settingMapScale');
   const settingMapScaleVal = document.getElementById('settingMapScaleVal');
   const settingInvertZ = document.getElementById('settingInvertZ');
@@ -237,6 +240,14 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   });
+
+  function switchToTab(tabId) {
+    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    if (btn) {
+      btn.click();
+    }
+  }
+  window.switchToTab = switchToTab;
 
   // C# へのメッセージ送信ヘルパー
   function postMessageToHost(action, payload = {}) {
@@ -611,6 +622,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const restingHr = parseInt(settingRestingHr ? settingRestingHr.value : 60) || 60;
     const pedalBrake = settingPedalBrake.checked;
     const freerideOverlay = settingFreerideOverlay ? settingFreerideOverlay.checked : false;
+    const autoSwitchProfile = settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
     const recentDist = parseInt(settingProfileRecentDistance ? settingProfileRecentDistance.value : 200) || 200;
     const lang = settingLanguage ? settingLanguage.value : window.i18n.getLanguage();
     currentFtp = ftp;
@@ -631,6 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
       difficulty: diffVal / 100.0,
       pedalBrake,
       freerideOverlay,
+      autoSwitchProfileOnWorkout: autoSwitchProfile,
       maxHeartRate: maxHr,
       restingHeartRate: restingHr,
       profileRecentDistance: recentDist,
@@ -677,6 +690,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (data.type === 'state') {
         handleStateUpdate(data.payload);
+      } else if (data.type === 'switchToTab') {
+        if (data.payload && data.payload.tabId) {
+          switchToTab(data.payload.tabId);
+        }
       } else if (data.type === 'log') {
         appendLog(data.payload);
       } else if (data.type === 'sessionSaved') {
@@ -751,6 +768,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof data.payload.freerideOverlay !== 'undefined' && settingFreerideOverlay) {
           settingFreerideOverlay.checked = data.payload.freerideOverlay;
+        }
+        if (typeof data.payload.autoSwitchProfileOnWorkout !== 'undefined' && settingAutoSwitchProfile) {
+          settingAutoSwitchProfile.checked = data.payload.autoSwitchProfileOnWorkout;
         }
         if (data.payload.maxHeartRate && settingMaxHr) {
           currentMaxHr = data.payload.maxHeartRate;
@@ -925,6 +945,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 状態スナップショットのUI反映
   function handleStateUpdate(s) {
+    // ワークアウト開始の検知 (false -> true 遷移時に走行プロファイル画面へ自動切替)
+    const isNowWorkoutActive = !!s.IsWorkoutActive;
+    if (!lastIsWorkoutActive && isNowWorkoutActive) {
+      if (settingAutoSwitchProfile && settingAutoSwitchProfile.checked) {
+        switchToTab('tabElevation');
+      }
+    }
+    lastIsWorkoutActive = isNowWorkoutActive;
+
     // 1. パワー
     if (s.Ftp && s.Ftp > 0) {
       currentFtp = s.Ftp;

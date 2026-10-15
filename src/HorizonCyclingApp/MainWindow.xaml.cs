@@ -408,6 +408,10 @@ namespace HorizonCyclingApp
                                     _overlayWindow.IsUserDismissed = false;
                                 }
                             }
+                            if (root.TryGetProperty("autoSwitchProfileOnWorkout", out var asProp))
+                            {
+                                _bridgeService.SetAutoSwitchProfileOnWorkout(asProp.GetBoolean());
+                            }
                             if (root.TryGetProperty("maxHeartRate", out var maxHrProp))
                             {
                                 _bridgeService.SetMaxHeartRate(maxHrProp.GetInt32());
@@ -659,6 +663,14 @@ namespace HorizonCyclingApp
                                     _overlayWindow?.Show();
                                     _overlayWindow?.Activate();
                                 });
+                                if (_bridgeService.Config.AutoSwitchProfileOnWorkout)
+                                {
+                                    webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                                    {
+                                        type = "switchToTab",
+                                        payload = new { tabId = "tabElevation" }
+                                    }));
+                                }
                             }
                         }
                         break;
@@ -676,6 +688,14 @@ namespace HorizonCyclingApp
                                     _overlayWindow?.Show();
                                     _overlayWindow?.Activate();
                                 });
+                                if (_bridgeService.Config.AutoSwitchProfileOnWorkout)
+                                {
+                                    webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                                    {
+                                        type = "switchToTab",
+                                        payload = new { tabId = "tabElevation" }
+                                    }));
+                                }
                             }
                         }
                         break;
@@ -842,6 +862,7 @@ namespace HorizonCyclingApp
                     ftp = _bridgeService.Config.Ftp,
                     weight = _bridgeService.Config.RiderWeightKg,
                     freerideOverlay = _bridgeService.Config.FreerideOverlayEnabled,
+                    autoSwitchProfileOnWorkout = _bridgeService.Config.AutoSwitchProfileOnWorkout,
                     maxHeartRate = _bridgeService.Config.MaxHeartRate,
                     restingHeartRate = _bridgeService.Config.RestingHeartRate,
                     pedalBrake = _bridgeService.Config.PedalBrakeEnabled,
