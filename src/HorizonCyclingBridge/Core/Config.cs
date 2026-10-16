@@ -39,6 +39,7 @@ namespace HorizonCyclingBridge.Core
         public bool PedalBrakeEnabled { get; set; } = false; // ペダルブレーキ有効フラグ（デフォルトOFF）
         public bool FreerideOverlayEnabled { get; set; } = false; // 通常走行時の最前面HUDオーバーレイ表示（オプション、デフォルトOFF）
         public bool AutoSwitchProfileOnWorkout { get; set; } = false; // ワークアウト開始時に走行プロファイル表示へ自動切替（オプション、デフォルトOFF）
+        public bool WorkoutUseTargetPowerForThrottle { get; set; } = false; // ワークアウト時はターゲットパワー基準でスロットル計算（オプション、デフォルトOFF）
         public int ProfileRecentDistanceM { get; set; } = 200; // 直近プロファイル表示距離（100m〜1000m、100m刻み、デフォルト200m）
         public string Language { get; set; } = "ja"; // 表示言語設定 ("ja" または "en")
 

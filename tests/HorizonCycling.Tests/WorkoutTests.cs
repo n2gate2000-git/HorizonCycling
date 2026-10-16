@@ -409,6 +409,7 @@ MINUTES PERCENT
             Assert.False(config.PedalBrakeEnabled);
             Assert.False(config.FreerideOverlayEnabled);
             Assert.False(config.AutoSwitchProfileOnWorkout);
+            Assert.False(config.WorkoutUseTargetPowerForThrottle);
             Assert.Equal(200, config.ProfileRecentDistanceM);
             Assert.Equal("ja", config.Language);
             Assert.Equal(0.0, config.MapOriginX);
@@ -434,6 +435,72 @@ MINUTES PERCENT
         }
 
         [Fact]
+        public void BridgeService_SetWorkoutUseTargetPowerForThrottle_ShouldPersistToConfig()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                WorkoutUseTargetPowerForThrottle = false
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            Assert.False(bridge.Config.WorkoutUseTargetPowerForThrottle);
+            Assert.False(bridge.GetCurrentSnapshot().WorkoutUseTargetPowerForThrottle);
+
+            bridge.SetWorkoutUseTargetPowerForThrottle(true);
+            Assert.True(bridge.Config.WorkoutUseTargetPowerForThrottle);
+            Assert.True(bridge.GetCurrentSnapshot().WorkoutUseTargetPowerForThrottle);
+        }
+
+        [Fact]
+        public void ArcadeMappingStrategy_CalculatesThrottleBasedOnFtp_ByDefault()
+        {
+            var strategy = new HorizonCyclingBridge.Core.ArcadeMappingStrategy(ftp: 200.0);
+
+            // 100W / 200W FTP = 0.5 (50% スロットル)
+            var output = strategy.CalculateOutput(100.0, null!);
+            Assert.Equal(0.5f, output.Throttle, 2);
+
+            // 200W / 200W FTP = 1.0 (100% スロットル)
+            output = strategy.CalculateOutput(200.0, null!);
+            Assert.Equal(1.0f, output.Throttle, 2);
+        }
+
+        [Fact]
+        public void ArcadeMappingStrategy_CalculatesThrottleBasedOnTargetPower_WhenTargetPowerProvided()
+        {
+            var strategy = new HorizonCyclingBridge.Core.ArcadeMappingStrategy(ftp: 200.0);
+
+            // ワークアウトターゲットパワーが 100W の場合
+            strategy.TargetPower = 100.0;
+
+            // 50W 出力時 -> 50 / 100 = 0.5 (50%)
+            var output = strategy.CalculateOutput(50.0, null!);
+            Assert.Equal(0.5f, output.Throttle, 2);
+
+            // 100W 出力時 -> 100 / 100 = 1.0 (100%)
+            output = strategy.CalculateOutput(100.0, null!);
+            Assert.Equal(1.0f, output.Throttle, 2);
+
+            // ターゲットパワー解除時 (null) -> 100W / 200W FTP = 0.5 (50%) に戻る
+            strategy.TargetPower = null;
+            output = strategy.CalculateOutput(100.0, null!);
+            Assert.Equal(0.5f, output.Throttle, 2);
+        }
+
+        [Fact]
+        public void ArcadeMappingStrategy_FallsBackToFtp_WhenTargetPowerIsZeroOrNegative()
+        {
+            var strategy = new HorizonCyclingBridge.Core.ArcadeMappingStrategy(ftp: 200.0);
+
+            strategy.TargetPower = 0.0;
+            var output = strategy.CalculateOutput(100.0, null!);
+            Assert.Equal(0.5f, output.Throttle, 2);
+
+            strategy.TargetPower = -50.0;
+            output = strategy.CalculateOutput(100.0, null!);
+            Assert.Equal(0.5f, output.Throttle, 2);
+        }
+
+        [Fact]
         public void ConfigManager_GetDefaultJson_CanBeDeserializedBackToDefault()
         {
             string json = HorizonCyclingBridge.Core.ConfigManager.GetDefaultJson();
@@ -443,6 +510,7 @@ MINUTES PERCENT
             Assert.Equal(200.0, parsed.Ftp);
             Assert.Equal("ja", parsed.Language);
             Assert.False(parsed.AutoSwitchProfileOnWorkout);
+            Assert.False(parsed.WorkoutUseTargetPowerForThrottle);
         }
     }
 }

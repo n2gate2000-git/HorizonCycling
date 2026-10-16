@@ -19,6 +19,12 @@ namespace HorizonCyclingBridge.Core
             }
         }
 
+        /// <summary>
+        /// ワークアウト実行中などに一時的に基準パワーを上書きするターゲットパワー（W）。
+        /// 指定されている場合（> 0）、FTPの代わりにこの目標ワット数をもとにスロットル開度を計算します。
+        /// </summary>
+        public double? TargetPower { get; set; }
+
         private double _filteredBrake = 0.0;
         private bool _isBrakingActive = false;
         private bool _hasLogged100Percent = false;
@@ -41,7 +47,7 @@ namespace HorizonCyclingBridge.Core
         }
 
         /// <summary>
-        /// ペダルパワー（W）をFTP基準でアクセル開度（0.0〜1.0）にマッピングします。
+        /// ペダルパワー（W）をFTPまたはターゲットパワー基準でアクセル開度（0.0〜1.0）にマッピングします。
         /// </summary>
         public ControlOutput CalculateOutput(double currentPower, ForzaDataPacket currentPacket)
         {
@@ -59,7 +65,8 @@ namespace HorizonCyclingBridge.Core
             if (isPedalingHard)
             {
                 // ★ブレーキ解除の唯一の条件: しっかり漕ぐ (>15W)
-                throttle = Math.Clamp((float)(power / _ftp), 0.0f, 1.0f);
+                double basePower = (TargetPower.HasValue && TargetPower.Value > 0) ? TargetPower.Value : _ftp;
+                throttle = Math.Clamp((float)(power / basePower), 0.0f, 1.0f);
                 if (_isBrakingActive)
                 {
                     _isBrakingActive = false;

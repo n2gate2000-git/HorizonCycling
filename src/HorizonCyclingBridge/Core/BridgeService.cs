@@ -36,6 +36,7 @@ namespace HorizonCyclingBridge.Core
         public double RiderWeightKg { get; set; } = 70.0;
         public bool FreerideOverlayEnabled { get; set; } = false;
         public bool AutoSwitchProfileOnWorkout { get; set; } = false;
+        public bool WorkoutUseTargetPowerForThrottle { get; set; } = false;
 
         // リアルタイムメトリクス
         public double Power { get; set; } = 0.0;
@@ -382,6 +383,14 @@ namespace HorizonCyclingBridge.Core
             _config.AutoSwitchProfileOnWorkout = enabled;
             ConfigManager.Save(_config);
             Log($"[CONFIG] Auto Switch Profile on Workout {(enabled ? "Enabled" : "Disabled")}.");
+            PushCurrentSnapshot();
+        }
+
+        public void SetWorkoutUseTargetPowerForThrottle(bool enabled)
+        {
+            _config.WorkoutUseTargetPowerForThrottle = enabled;
+            ConfigManager.Save(_config);
+            Log($"[CONFIG] Workout Target Power Throttle {(enabled ? "Enabled" : "Disabled")}.");
             PushCurrentSnapshot();
         }
 
@@ -1496,6 +1505,17 @@ namespace HorizonCyclingBridge.Core
                 simStrategy.RoadGradePercent = difficultyGrade;
                 simStrategy.TrueRoadGradePercent = trueRoadGrade;
             }
+            else if (_strategy is ArcadeMappingStrategy arcadeStrategy)
+            {
+                if (_config.WorkoutUseTargetPowerForThrottle && _workoutEngine.IsActive && _workoutEngine.CurrentTargetWatts > 0)
+                {
+                    arcadeStrategy.TargetPower = _workoutEngine.CurrentTargetWatts;
+                }
+                else
+                {
+                    arcadeStrategy.TargetPower = null;
+                }
+            }
 
             ControlOutput control = _strategy.CalculateOutput(_currentPower, packet);
             if (_vjoy.IsAcquired)
@@ -1731,6 +1751,7 @@ namespace HorizonCyclingBridge.Core
                 RiderWeightKg = _config.RiderWeightKg,
                 FreerideOverlayEnabled = _config.FreerideOverlayEnabled,
                 AutoSwitchProfileOnWorkout = _config.AutoSwitchProfileOnWorkout,
+                WorkoutUseTargetPowerForThrottle = _config.WorkoutUseTargetPowerForThrottle,
 
                 Power = _currentPower,
                 Wkg = _config.RiderWeightKg > 0 ? Math.Round(_currentPower / _config.RiderWeightKg, 1) : 0.0,

@@ -107,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingPedalBrake = document.getElementById('settingPedalBrake');
   const settingFreerideOverlay = document.getElementById('settingFreerideOverlay');
   const settingAutoSwitchProfile = document.getElementById('settingAutoSwitchProfile');
+  const settingWorkoutTargetPowerThrottle = document.getElementById('settingWorkoutTargetPowerThrottle');
   window.isAutoSwitchProfileEnabled = () => settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
   let lastIsWorkoutActive = false;
   const settingMapScale = document.getElementById('settingMapScale');
@@ -623,6 +624,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pedalBrake = settingPedalBrake.checked;
     const freerideOverlay = settingFreerideOverlay ? settingFreerideOverlay.checked : false;
     const autoSwitchProfile = settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
+    const workoutTargetPowerThrottle = settingWorkoutTargetPowerThrottle ? settingWorkoutTargetPowerThrottle.checked : false;
     const recentDist = parseInt(settingProfileRecentDistance ? settingProfileRecentDistance.value : 200) || 200;
     const lang = settingLanguage ? settingLanguage.value : window.i18n.getLanguage();
     currentFtp = ftp;
@@ -644,6 +646,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pedalBrake,
       freerideOverlay,
       autoSwitchProfileOnWorkout: autoSwitchProfile,
+      workoutUseTargetPowerForThrottle: workoutTargetPowerThrottle,
       maxHeartRate: maxHr,
       restingHeartRate: restingHr,
       profileRecentDistance: recentDist,
@@ -771,6 +774,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof data.payload.autoSwitchProfileOnWorkout !== 'undefined' && settingAutoSwitchProfile) {
           settingAutoSwitchProfile.checked = data.payload.autoSwitchProfileOnWorkout;
+        }
+        if (typeof data.payload.workoutUseTargetPowerForThrottle !== 'undefined' && settingWorkoutTargetPowerThrottle) {
+          settingWorkoutTargetPowerThrottle.checked = data.payload.workoutUseTargetPowerForThrottle;
         }
         if (data.payload.maxHeartRate && settingMaxHr) {
           currentMaxHr = data.payload.maxHeartRate;

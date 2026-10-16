@@ -412,6 +412,10 @@ namespace HorizonCyclingApp
                             {
                                 _bridgeService.SetAutoSwitchProfileOnWorkout(asProp.GetBoolean());
                             }
+                            if (root.TryGetProperty("workoutUseTargetPowerForThrottle", out var wtProp))
+                            {
+                                _bridgeService.SetWorkoutUseTargetPowerForThrottle(wtProp.GetBoolean());
+                            }
                             if (root.TryGetProperty("maxHeartRate", out var maxHrProp))
                             {
                                 _bridgeService.SetMaxHeartRate(maxHrProp.GetInt32());
@@ -863,6 +867,7 @@ namespace HorizonCyclingApp
                     weight = _bridgeService.Config.RiderWeightKg,
                     freerideOverlay = _bridgeService.Config.FreerideOverlayEnabled,
                     autoSwitchProfileOnWorkout = _bridgeService.Config.AutoSwitchProfileOnWorkout,
+                    workoutUseTargetPowerForThrottle = _bridgeService.Config.WorkoutUseTargetPowerForThrottle,
                     maxHeartRate = _bridgeService.Config.MaxHeartRate,
                     restingHeartRate = _bridgeService.Config.RestingHeartRate,
                     pedalBrake = _bridgeService.Config.PedalBrakeEnabled,

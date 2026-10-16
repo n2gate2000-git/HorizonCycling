@@ -42,6 +42,7 @@ namespace HorizonCyclingBridge.Workout
         public RampTestResult? RampResult => _rampResult;
         public WorkoutDefinition? CurrentWorkout => _currentWorkout;
         public double IntensityBias => _intensityBias;
+        public int CurrentTargetWatts => _lastReportedTargetWatts > 0 ? _lastReportedTargetWatts : CalculateCurrentTargetWatts();
 
         public void Start(WorkoutDefinition workout, double ftp)
         {
