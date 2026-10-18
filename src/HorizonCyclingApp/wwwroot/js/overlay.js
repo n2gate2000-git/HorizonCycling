@@ -169,6 +169,8 @@
     const workout = data.workout;
     if (!workout || !workout.IsActive) {
       container.style.display = 'none';
+      lastWorkoutTitle = '';
+      lastSegmentsJson = '';
       return;
     }
     container.style.display = 'block';
@@ -341,8 +343,8 @@
   function renderRibbon(workout) {
     if (!workout.Segments || workout.Segments.length === 0) return;
 
-    // 初回描画またはタイトル変更時のみブロック再構築
-    if (lastWorkoutTitle !== workout.WorkoutTitle) {
+    // 初回描画、空状態、またはタイトル変更時のみブロック再構築
+    if (lastWorkoutTitle !== workout.WorkoutTitle || ribbonBlocks.children.length === 0) {
       lastWorkoutTitle = workout.WorkoutTitle;
       const totalSec = workout.TotalDurationSec > 0 ? workout.TotalDurationSec : 1;
 

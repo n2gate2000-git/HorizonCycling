@@ -72,6 +72,7 @@ namespace HorizonCyclingApp
         private HwndSource? _hwndSource;
         private bool _isClickThrough = true;
         private string _lastRenderedTitle = "";
+        private WorkoutStateSnapshot? _currentWorkoutSnapshot;
         private string _currentLanguage = "ja";
         private int _lastHighlightedSegmentIndex = -1;
         private int _lastCountdownVal = -1;
@@ -156,6 +157,22 @@ namespace HorizonCyclingApp
             Loaded += WorkoutOverlayWindow_Loaded;
             Closed += WorkoutOverlayWindow_Closed;
             SizeChanged += WorkoutOverlayWindow_SizeChanged;
+            canvasRibbon.SizeChanged += CanvasRibbon_SizeChanged;
+        }
+
+        private void CanvasRibbon_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (_currentWorkoutSnapshot != null && e.NewSize.Width > 0 && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1.0)
+            {
+                RenderRibbon(_currentWorkoutSnapshot);
+                if (_currentWorkoutSnapshot.TotalDurationSec > 0)
+                {
+                    double totalWidth = e.NewSize.Width;
+                    double ratio = (double)_currentWorkoutSnapshot.ElapsedSec / _currentWorkoutSnapshot.TotalDurationSec;
+                    double pinX = Math.Clamp(ratio * totalWidth, 0, totalWidth);
+                    Canvas.SetLeft(pinPointer, pinX);
+                }
+            }
         }
 
         private void WorkoutOverlayWindow_Loaded(object sender, RoutedEventArgs e)
@@ -206,6 +223,10 @@ namespace HorizonCyclingApp
         {
             // 画面リサイズ時にリボンを再計算
             _lastRenderedTitle = ""; // 次回スナップショットで再描画を促す
+            if (_currentWorkoutSnapshot != null)
+            {
+                RenderRibbon(_currentWorkoutSnapshot);
+            }
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -341,6 +362,9 @@ namespace HorizonCyclingApp
                     {
                         Visibility = Visibility.Collapsed;
                     }
+                    _lastRenderedTitle = "";
+                    _lastHighlightedSegmentIndex = -1;
+                    _currentWorkoutSnapshot = null;
                     return;
                 }
 
@@ -363,6 +387,10 @@ namespace HorizonCyclingApp
                 }
                 else
                 {
+                    _lastRenderedTitle = "";
+                    _lastHighlightedSegmentIndex = -1;
+                    _currentWorkoutSnapshot = null;
+
                     panelWorkoutToolbarControls.Visibility = Visibility.Collapsed;
                     panelFreerideToolbarControls.Visibility = Visibility.Visible;
                     txtToolbarTitle.Text = "HORIZON CYCLING HUD";
@@ -500,6 +528,8 @@ namespace HorizonCyclingApp
 
         private void UpdateWorkoutMetrics(BridgeStateSnapshot bridgeState, WorkoutStateSnapshot workoutState)
         {
+            _currentWorkoutSnapshot = workoutState;
+
             // 1. タイトル & 時間
             txtWorkoutTitle.Text = workoutState.WorkoutTitle ?? "WORKOUT";
             txtOverallTime.Text = $"{FormatTime(workoutState.ElapsedSec)} / {FormatTime(workoutState.TotalDurationSec)}";
@@ -669,12 +699,19 @@ namespace HorizonCyclingApp
                 coachMessageBorder.Visibility = Visibility.Collapsed;
             }
 
-            // 8. セグメントリスト描画 (タイトルが変わった時のみ再構築)
-            if (_lastRenderedTitle != (workoutState.WorkoutTitle ?? ""))
+            // 8. セグメントリスト & プロファイルリボン描画
+            bool needRender = _lastRenderedTitle != (workoutState.WorkoutTitle ?? "")
+                || segmentItemsStackPanel.Children.Count == 0
+                || canvasRibbon.Children.Count == 0;
+
+            if (needRender)
             {
-                _lastRenderedTitle = workoutState.WorkoutTitle ?? "";
-                RenderSegmentList(workoutState);
-                RenderRibbon(workoutState);
+                if (workoutState.Segments != null && workoutState.Segments.Count > 0 && workoutState.TotalDurationSec > 0)
+                {
+                    _lastRenderedTitle = workoutState.WorkoutTitle ?? "";
+                    RenderSegmentList(workoutState);
+                    RenderRibbon(workoutState);
+                }
             }
             else
             {
@@ -860,40 +897,30 @@ namespace HorizonCyclingApp
 
         private void RenderRibbon(WorkoutStateSnapshot workout)
         {
+            _currentWorkoutSnapshot = workout;
             canvasRibbon.Children.Clear();
-            if (workout.TotalDurationSec <= 0) return;
+            if (workout.TotalDurationSec <= 0 || workout.Segments == null || workout.Segments.Count == 0) return;
 
-            void BuildBlocks()
+            double totalWidth = canvasRibbon.ActualWidth > 0 
+                ? canvasRibbon.ActualWidth 
+                : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+            if (totalWidth <= 0) totalWidth = 1920;
+
+            double currentLeft = 0;
+            foreach (var seg in workout.Segments)
             {
-                canvasRibbon.Children.Clear();
-                double totalWidth = canvasRibbon.ActualWidth > 0 ? canvasRibbon.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
-                if (totalWidth <= 0) totalWidth = 1920;
-
-                double currentLeft = 0;
-                foreach (var seg in workout.Segments)
+                double w = ((double)seg.DurationSec / workout.TotalDurationSec) * totalWidth;
+                var rect = new Rectangle
                 {
-                    double w = ((double)seg.DurationSec / workout.TotalDurationSec) * totalWidth;
-                    var rect = new Rectangle
-                    {
-                        Width = Math.Max(w, 1.0),
-                        Height = 28,
-                        Fill = GetZoneColorBrush(seg.Zone),
-                        Opacity = 0.85
-                    };
-                    Canvas.SetLeft(rect, currentLeft);
-                    Canvas.SetTop(rect, 0);
-                    canvasRibbon.Children.Add(rect);
-                    currentLeft += w;
-                }
-            }
-
-            if (canvasRibbon.ActualWidth > 0)
-            {
-                BuildBlocks();
-            }
-            else
-            {
-                canvasRibbon.Loaded += (s, e) => BuildBlocks();
+                    Width = Math.Max(w, 1.0),
+                    Height = 28,
+                    Fill = GetZoneColorBrush(seg.Zone),
+                    Opacity = 0.85
+                };
+                Canvas.SetLeft(rect, currentLeft);
+                Canvas.SetTop(rect, 0);
+                canvasRibbon.Children.Add(rect);
+                currentLeft += w;
             }
         }
 
