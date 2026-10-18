@@ -437,6 +437,12 @@ namespace HorizonCyclingApp
                                     _overlayWindow.SetLanguage(lang);
                                 }
                             }
+                            if (root.TryGetProperty("autoLaunchX360ce", out var autoX360ceProp) || root.TryGetProperty("x360cePath", out var xPathProp))
+                            {
+                                bool autoLaunch = root.TryGetProperty("autoLaunchX360ce", out var alProp) ? alProp.GetBoolean() : _bridgeService.Config.AutoLaunchX360ce;
+                                string path = root.TryGetProperty("x360cePath", out var xpProp) ? (xpProp.GetString() ?? "") : _bridgeService.Config.X360cePath;
+                                _bridgeService.SetX360ceConfig(autoLaunch, path);
+                            }
                             SendCurrentConfig();
                         }
                         break;
@@ -824,6 +830,45 @@ namespace HorizonCyclingApp
                         });
                         break;
 
+                    case "selectX360ceFileDialog":
+                        Dispatcher.Invoke(() =>
+                        {
+                            var ofd = new Microsoft.Win32.OpenFileDialog
+                            {
+                                Title = "x360ce.exe を選択",
+                                Filter = "x360ce (x360ce*.exe)|x360ce*.exe|実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*",
+                                FileName = "x360ce.exe"
+                            };
+                            string currentPath = _bridgeService?.Config.X360cePath ?? "";
+                            if (!string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
+                            {
+                                ofd.InitialDirectory = Path.GetDirectoryName(currentPath);
+                            }
+                            if (ofd.ShowDialog() == true)
+                            {
+                                string resJson = JsonSerializer.Serialize(new
+                                {
+                                    type = "x360cePathSelected",
+                                    payload = new { path = ofd.FileName }
+                                });
+                                webView.CoreWebView2?.PostWebMessageAsJson(resJson);
+                            }
+                        });
+                        break;
+
+                    case "launchX360ceTest":
+                        if (_bridgeService != null)
+                        {
+                            var result = _bridgeService.TryLaunchX360ce();
+                            string testJson = JsonSerializer.Serialize(new
+                            {
+                                type = "x360ceLaunchResult",
+                                payload = new { success = result.Success, message = result.Message }
+                            });
+                            webView.CoreWebView2?.PostWebMessageAsJson(testJson);
+                        }
+                        break;
+
                     #endregion
                 }
             }
@@ -884,7 +929,9 @@ namespace HorizonCyclingApp
                     invertZ = _bridgeService.CoordinateEngine.InvertZ,
                     mapOriginX = _bridgeService.CoordinateEngine.WorldOriginX,
                     mapOriginZ = _bridgeService.CoordinateEngine.WorldOriginZ,
-                    language = _bridgeService.Language
+                    language = _bridgeService.Language,
+                    autoLaunchX360ce = _bridgeService.Config.AutoLaunchX360ce,
+                    x360cePath = _bridgeService.Config.X360cePath
                 }
             });
             webView.CoreWebView2.PostWebMessageAsJson(configJson);

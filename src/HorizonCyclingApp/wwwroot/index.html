@@ -804,6 +804,29 @@
             </div>
           </div>
 
+          <!-- 2-C. コントローラー設定 (x360ce) -->
+          <div class="settings-section">
+            <div class="section-title">
+              <span data-i18n="settings.sectionX360ce">🎮 コントローラー設定 (x360ce)</span>
+            </div>
+            <div class="form-group">
+              <label data-i18n="settings.autoLaunchX360ce">アプリ起動時にx360ceを自動起動</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingAutoLaunchX360ce">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="form-group form-group-column">
+              <label data-i18n="settings.x360cePath">x360ce.exe のファイル位置 (実行ファイルパス)</label>
+              <div class="file-input-row">
+                <input type="text" id="settingX360cePath" placeholder="例: C:\Tools\x360ce\x360ce.exe">
+                <button type="button" id="btnBrowseX360ce" class="btn-subaction" data-i18n="settings.browseBtn">参照...</button>
+                <button type="button" id="btnTestLaunchX360ce" class="btn-subaction" data-i18n="settings.testLaunchBtn">起動テスト</button>
+              </div>
+            </div>
+            <div id="x360ceStatusText" class="connect-status-text" style="margin-top: 4px; min-height: 18px;"></div>
+          </div>
+
           <!-- 3. マップ座標・縮尺設定 -->
           <div class="settings-section">
             <div class="section-title">

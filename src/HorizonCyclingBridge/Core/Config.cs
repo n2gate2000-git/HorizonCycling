@@ -43,6 +43,10 @@ namespace HorizonCyclingBridge.Core
         public int ProfileRecentDistanceM { get; set; } = 200; // 直近プロファイル表示距離（100m〜1000m、100m刻み、デフォルト200m）
         public string Language { get; set; } = "ja"; // 表示言語設定 ("ja" または "en")
 
+        // x360ce.exe 自動起動設定
+        public bool AutoLaunchX360ce { get; set; } = false; // アプリ起動時にx360ce.exeを自動起動するか（オプション、デフォルトOFF）
+        public string X360cePath { get; set; } = string.Empty; // x360ce.exeのファイルパス
+
         // マップ座標変換パラメータ
         public double MapOriginX { get; set; } = 0.0;
         public double MapOriginZ { get; set; } = 0.0;

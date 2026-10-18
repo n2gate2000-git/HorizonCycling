@@ -1094,6 +1094,37 @@ body.dark-theme {
   outline: none;
 }
 
+.form-group.form-group-column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.file-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.file-input-row input[type="text"] {
+  flex: 1;
+  background: var(--bg-primary);
+  border: 1px solid var(--bg-card-border);
+  color: #fff;
+  padding: 7px 12px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+  min-width: 0;
+  transition: border-color 0.2s;
+}
+
+.file-input-row input[type="text"]:focus {
+  border-color: var(--accent-cyan);
+}
+
 .form-group select {
   background: var(--bg-primary);
   border: 1px solid var(--bg-card-border);

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -405,6 +406,106 @@ namespace HorizonCyclingBridge.Core
 
         public string Language => _config.Language;
 
+        public void SetX360ceConfig(bool autoLaunch, string path)
+        {
+            _config.AutoLaunchX360ce = autoLaunch;
+            _config.X360cePath = path ?? string.Empty;
+            ConfigManager.Save(_config);
+            Log($"[CONFIG] x360ce 設定更新: 自動起動={autoLaunch}, パス='{_config.X360cePath}'");
+        }
+
+        public bool IsX360ceRunning()
+        {
+            try
+            {
+                string procName = "x360ce";
+                if (!string.IsNullOrWhiteSpace(_config.X360cePath))
+                {
+                    try
+                    {
+                        string fn = Path.GetFileNameWithoutExtension(_config.X360cePath);
+                        if (!string.IsNullOrWhiteSpace(fn))
+                        {
+                            procName = fn;
+                        }
+                    }
+                    catch { }
+                }
+
+                var procs = Process.GetProcessesByName(procName);
+                if (procs.Length > 0) return true;
+
+                if (!procName.Equals("x360ce", StringComparison.OrdinalIgnoreCase))
+                {
+                    var fallbackProcs = Process.GetProcessesByName("x360ce");
+                    if (fallbackProcs.Length > 0) return true;
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Log($"[X360CE-WARN] プロセス確認エラー: {ex.Message}");
+                return false;
+            }
+        }
+
+        public (bool Success, string Message) TryLaunchX360ce()
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_config.X360cePath))
+                {
+                    return (false, "x360ce.exe のパスが設定されていません。");
+                }
+
+                if (!File.Exists(_config.X360cePath))
+                {
+                    return (false, $"指定された実行ファイルが見つかりません: {_config.X360cePath}");
+                }
+
+                if (IsX360ceRunning())
+                {
+                    return (true, "x360ce は既に起動しています。");
+                }
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _config.X360cePath,
+                    WorkingDirectory = Path.GetDirectoryName(_config.X360cePath) ?? string.Empty,
+                    UseShellExecute = true
+                };
+                Process.Start(psi);
+                Log($"[X360CE] 起動しました: {_config.X360cePath}");
+                return (true, "x360ce を起動しました。");
+            }
+            catch (Exception ex)
+            {
+                Log($"[X360CE-ERR] 起動失敗: {ex.Message}");
+                return (false, $"起動エラー: {ex.Message}");
+            }
+        }
+
+        public void CheckAndAutoLaunchX360ce()
+        {
+            if (!_config.AutoLaunchX360ce) return;
+
+            if (string.IsNullOrWhiteSpace(_config.X360cePath))
+            {
+                Log("[X360CE] 自動起動が有効ですが、x360ce.exe のパスが未設定です。");
+                return;
+            }
+
+            if (IsX360ceRunning())
+            {
+                Log("[X360CE] x360ce は既に実行中のため起動をスキップします。");
+                return;
+            }
+
+            var result = TryLaunchX360ce();
+            Log($"[X360CE] 自動起動結果: {result.Message}");
+        }
+
         public int ProfileRecentDistanceM => _config.ProfileRecentDistanceM;
 
         private string? _activitiesDirectory;
@@ -736,6 +837,12 @@ namespace HorizonCyclingBridge.Core
             _ = Task.Run(async () =>
             {
                 await ConnectConfiguredCadenceAsync();
+            });
+
+            // x360ce.exe 自動起動処理（設定が有効な場合）
+            _ = Task.Run(() =>
+            {
+                CheckAndAutoLaunchX360ce();
             });
         }
 

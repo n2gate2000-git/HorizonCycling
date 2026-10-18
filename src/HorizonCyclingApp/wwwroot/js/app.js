@@ -115,6 +115,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingInvertZ = document.getElementById('settingInvertZ');
   const btnResetMapOrigin = document.getElementById('btnResetMapOrigin');
 
+  // x360ce コントローラー設定要素
+  const settingAutoLaunchX360ce = document.getElementById('settingAutoLaunchX360ce');
+  const settingX360cePath = document.getElementById('settingX360cePath');
+  const btnBrowseX360ce = document.getElementById('btnBrowseX360ce');
+  const btnTestLaunchX360ce = document.getElementById('btnTestLaunchX360ce');
+  const x360ceStatusText = document.getElementById('x360ceStatusText');
+
   // BLE センサー設定要素 (スマートローラー)
   const bleStatusContainer = document.getElementById('bleStatusContainer');
   const btnScanBle = document.getElementById('btnScanBle');
@@ -616,6 +623,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // x360ce ファイル参照ダイアログ
+  if (btnBrowseX360ce) {
+    btnBrowseX360ce.addEventListener('click', () => {
+      postMessageToHost('selectX360ceFileDialog');
+    });
+  }
+
+  // x360ce テスト起動
+  if (btnTestLaunchX360ce) {
+    btnTestLaunchX360ce.addEventListener('click', () => {
+      if (x360ceStatusText) x360ceStatusText.textContent = '起動テスト実行中...';
+      const autoLaunch = settingAutoLaunchX360ce ? settingAutoLaunchX360ce.checked : false;
+      const path = settingX360cePath ? settingX360cePath.value.trim() : '';
+      postMessageToHost('updateSettings', {
+        autoLaunchX360ce: autoLaunch,
+        x360cePath: path
+      });
+      postMessageToHost('launchX360ceTest');
+    });
+  }
+
   btnSaveSettings.addEventListener('click', () => {
     const ftp = parseInt(settingFtp.value) || 200;
     const weight = parseFloat(settingWeight ? settingWeight.value : 70.0) || 70.0;
@@ -650,7 +678,9 @@ document.addEventListener('DOMContentLoaded', () => {
       maxHeartRate: maxHr,
       restingHeartRate: restingHr,
       profileRecentDistance: recentDist,
-      language: lang
+      language: lang,
+      autoLaunchX360ce: settingAutoLaunchX360ce ? settingAutoLaunchX360ce.checked : false,
+      x360cePath: settingX360cePath ? settingX360cePath.value.trim() : ''
     });
 
     // マップ設定も保存
@@ -747,6 +777,15 @@ document.addEventListener('DOMContentLoaded', () => {
           if (hrText) hrText.textContent = 'HR: 切断';
           if (hrSub) hrSub.textContent = '未接続';
         }
+      } else if (data.type === 'x360cePathSelected') {
+        if (data.payload && data.payload.path && settingX360cePath) {
+          settingX360cePath.value = data.payload.path;
+          if (x360ceStatusText) x360ceStatusText.textContent = `選択完了: ${data.payload.path}`;
+        }
+      } else if (data.type === 'x360ceLaunchResult') {
+        if (x360ceStatusText && data.payload) {
+          x360ceStatusText.textContent = (data.payload.success ? '✅ ' : '❌ ') + (data.payload.message || '');
+        }
       } else if (data.type === 'config') {
         historyController.setMapConfig(data.payload);
         if (data.payload.defaultMode) {
@@ -828,6 +867,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof data.payload.invertZ !== 'undefined') {
           settingInvertZ.checked = data.payload.invertZ;
+        }
+        if (typeof data.payload.autoLaunchX360ce !== 'undefined' && settingAutoLaunchX360ce) {
+          settingAutoLaunchX360ce.checked = !!data.payload.autoLaunchX360ce;
+        }
+        if (typeof data.payload.x360cePath !== 'undefined' && settingX360cePath) {
+          settingX360cePath.value = data.payload.x360cePath || '';
         }
       }
     });

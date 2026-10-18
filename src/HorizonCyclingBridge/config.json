@@ -21,6 +21,8 @@
   "AutoSwitchProfileOnWorkout": false,
   "ProfileRecentDistanceM": 200,
   "Language": "ja",
+  "AutoLaunchX360ce": false,
+  "X360cePath": "",
   "MapOriginX": 0,
   "MapOriginZ": 0,
   "MapScale": 0.263,

@@ -416,6 +416,44 @@ MINUTES PERCENT
             Assert.Equal(0.0, config.MapOriginZ);
             Assert.Equal(0.263, config.MapScale);
             Assert.True(config.InvertZ);
+            Assert.False(config.AutoLaunchX360ce);
+            Assert.Equal(string.Empty, config.X360cePath);
+        }
+
+        [Fact]
+        public void BridgeService_SetX360ceConfig_ShouldPersistToConfig()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                AutoLaunchX360ce = false,
+                X360cePath = ""
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            Assert.False(bridge.Config.AutoLaunchX360ce);
+            Assert.Equal("", bridge.Config.X360cePath);
+
+            bridge.SetX360ceConfig(true, @"C:\Tools\x360ce\x360ce.exe");
+            Assert.True(bridge.Config.AutoLaunchX360ce);
+            Assert.Equal(@"C:\Tools\x360ce\x360ce.exe", bridge.Config.X360cePath);
+        }
+
+        [Fact]
+        public void BridgeService_TryLaunchX360ce_WithInvalidOrEmptyPath_ShouldFailGracefully()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                AutoLaunchX360ce = true,
+                X360cePath = ""
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            var emptyResult = bridge.TryLaunchX360ce();
+            Assert.False(emptyResult.Success);
+            Assert.Contains("パスが設定されていません", emptyResult.Message);
+
+            bridge.SetX360ceConfig(true, @"C:\NonExistentFolder\nonexistent_x360ce.exe");
+            var notFoundResult = bridge.TryLaunchX360ce();
+            Assert.False(notFoundResult.Success);
+            Assert.Contains("見つかりません", notFoundResult.Message);
         }
 
         [Fact]
