@@ -418,6 +418,8 @@ MINUTES PERCENT
             Assert.True(config.InvertZ);
             Assert.False(config.AutoLaunchX360ce);
             Assert.Equal(string.Empty, config.X360cePath);
+            Assert.False(config.AutoLaunchForza);
+            Assert.Equal(string.Empty, config.ForzaPath);
         }
 
         [Fact]
@@ -452,6 +454,42 @@ MINUTES PERCENT
 
             bridge.SetX360ceConfig(true, @"C:\NonExistentFolder\nonexistent_x360ce.exe");
             var notFoundResult = bridge.TryLaunchX360ce();
+            Assert.False(notFoundResult.Success);
+            Assert.Contains("見つかりません", notFoundResult.Message);
+        }
+
+        [Fact]
+        public void BridgeService_SetForzaConfig_ShouldPersistToConfig()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                AutoLaunchForza = false,
+                ForzaPath = ""
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            Assert.False(bridge.Config.AutoLaunchForza);
+            Assert.Equal("", bridge.Config.ForzaPath);
+
+            bridge.SetForzaConfig(true, @"C:\Games\ForzaHorizon6\ForzaHorizon6.exe");
+            Assert.True(bridge.Config.AutoLaunchForza);
+            Assert.Equal(@"C:\Games\ForzaHorizon6\ForzaHorizon6.exe", bridge.Config.ForzaPath);
+        }
+
+        [Fact]
+        public void BridgeService_TryLaunchForza_WithInvalidOrEmptyPath_ShouldFailGracefully()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                AutoLaunchForza = true,
+                ForzaPath = ""
+            };
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            var emptyResult = bridge.TryLaunchForza();
+            Assert.False(emptyResult.Success);
+            Assert.Contains("設定されていません", emptyResult.Message);
+
+            bridge.SetForzaConfig(true, @"C:\NonExistentFolder\nonexistent_forza.exe");
+            var notFoundResult = bridge.TryLaunchForza();
             Assert.False(notFoundResult.Success);
             Assert.Contains("見つかりません", notFoundResult.Message);
         }

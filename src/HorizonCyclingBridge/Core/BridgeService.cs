@@ -506,6 +506,137 @@ namespace HorizonCyclingBridge.Core
             Log($"[X360CE] 自動起動結果: {result.Message}");
         }
 
+        public void SetForzaConfig(bool autoLaunch, string path)
+        {
+            _config.AutoLaunchForza = autoLaunch;
+            _config.ForzaPath = path ?? string.Empty;
+            ConfigManager.Save(_config);
+            Log($"[CONFIG] Forza Horizon 設定更新: 自動起動={autoLaunch}, パス='{_config.ForzaPath}'");
+        }
+
+        public bool IsForzaRunning()
+        {
+            try
+            {
+                string? targetName = null;
+                if (!string.IsNullOrWhiteSpace(_config.ForzaPath))
+                {
+                    try
+                    {
+                        string fn = Path.GetFileNameWithoutExtension(_config.ForzaPath);
+                        if (!string.IsNullOrWhiteSpace(fn))
+                        {
+                            targetName = fn;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetName))
+                {
+                    var specificProcs = Process.GetProcessesByName(targetName);
+                    if (specificProcs.Length > 0) return true;
+                }
+
+                // Forza 関連プロセスの走査 (ForzaHorizon6, ForzaHorizon5, ForzaMotorsport 等)
+                var allProcs = Process.GetProcesses();
+                foreach (var p in allProcs)
+                {
+                    try
+                    {
+                        string pName = p.ProcessName;
+                        if (pName.StartsWith("ForzaHorizon", StringComparison.OrdinalIgnoreCase) ||
+                            pName.Equals("Forza", StringComparison.OrdinalIgnoreCase) ||
+                            pName.StartsWith("Forza", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+                    catch { }
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Log($"[FORZA-WARN] プロセス確認エラー: {ex.Message}");
+                return false;
+            }
+        }
+
+        public (bool Success, string Message) TryLaunchForza()
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_config.ForzaPath))
+                {
+                    return (false, "Forza Horizon のパスまたは起動コマンドが設定されていません。");
+                }
+
+                if (IsForzaRunning())
+                {
+                    return (true, "Forza Horizon は既に起動しています。");
+                }
+
+                string path = _config.ForzaPath.Trim();
+
+                if (File.Exists(path))
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = path,
+                        WorkingDirectory = Path.GetDirectoryName(path) ?? string.Empty,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                    Log($"[FORZA] 起動しました: {path}");
+                    return (true, "Forza Horizon を起動しました。");
+                }
+                else if (path.StartsWith("steam://", StringComparison.OrdinalIgnoreCase) ||
+                         path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+                         path.StartsWith("explorer.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = path,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                    Log($"[FORZA] コマンド/URIを実行しました: {path}");
+                    return (true, "Forza Horizon を起動しました。");
+                }
+                else
+                {
+                    return (false, $"指定されたファイルまたはコマンドが見つかりません: {path}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[FORZA-ERR] 起動失敗: {ex.Message}");
+                return (false, $"起動エラー: {ex.Message}");
+            }
+        }
+
+        public void CheckAndAutoLaunchForza()
+        {
+            if (!_config.AutoLaunchForza) return;
+
+            if (string.IsNullOrWhiteSpace(_config.ForzaPath))
+            {
+                Log("[FORZA] 自動起動が有効ですが、Forza Horizon のパスが未設定です。");
+                return;
+            }
+
+            if (IsForzaRunning())
+            {
+                Log("[FORZA] Forza Horizon は既に実行中のため起動をスキップします。");
+                return;
+            }
+
+            var result = TryLaunchForza();
+            Log($"[FORZA] 自動起動結果: {result.Message}");
+        }
+
         public int ProfileRecentDistanceM => _config.ProfileRecentDistanceM;
 
         private string? _activitiesDirectory;
@@ -843,6 +974,12 @@ namespace HorizonCyclingBridge.Core
             _ = Task.Run(() =>
             {
                 CheckAndAutoLaunchX360ce();
+            });
+
+            // Forza Horizon 自動起動処理（設定が有効な場合）
+            _ = Task.Run(() =>
+            {
+                CheckAndAutoLaunchForza();
             });
         }
 

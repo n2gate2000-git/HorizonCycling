@@ -47,6 +47,10 @@ namespace HorizonCyclingBridge.Core
         public bool AutoLaunchX360ce { get; set; } = false; // アプリ起動時にx360ce.exeを自動起動するか（オプション、デフォルトOFF）
         public string X360cePath { get; set; } = string.Empty; // x360ce.exeのファイルパス
 
+        // Forza Horizon 自動起動設定
+        public bool AutoLaunchForza { get; set; } = false; // アプリ起動時にForza Horizonを自動起動するか（オプション、デフォルトOFF）
+        public string ForzaPath { get; set; } = string.Empty; // Forza Horizonの実行ファイルパスまたは起動コマンド/URI
+
         // マップ座標変換パラメータ
         public double MapOriginX { get; set; } = 0.0;
         public double MapOriginZ { get; set; } = 0.0;

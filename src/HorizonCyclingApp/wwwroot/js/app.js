@@ -122,6 +122,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnTestLaunchX360ce = document.getElementById('btnTestLaunchX360ce');
   const x360ceStatusText = document.getElementById('x360ceStatusText');
 
+  // Forza Horizon 設定要素
+  const settingAutoLaunchForza = document.getElementById('settingAutoLaunchForza');
+  const settingForzaPath = document.getElementById('settingForzaPath');
+  const btnBrowseForza = document.getElementById('btnBrowseForza');
+  const btnTestLaunchForza = document.getElementById('btnTestLaunchForza');
+  const forzaStatusText = document.getElementById('forzaStatusText');
+
   // BLE センサー設定要素 (スマートローラー)
   const bleStatusContainer = document.getElementById('bleStatusContainer');
   const btnScanBle = document.getElementById('btnScanBle');
@@ -644,6 +651,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Forza Horizon ファイル参照ダイアログ
+  if (btnBrowseForza) {
+    btnBrowseForza.addEventListener('click', () => {
+      postMessageToHost('selectForzaFileDialog');
+    });
+  }
+
+  // Forza Horizon テスト起動
+  if (btnTestLaunchForza) {
+    btnTestLaunchForza.addEventListener('click', () => {
+      if (forzaStatusText) forzaStatusText.textContent = '起動テスト実行中...';
+      const autoLaunch = settingAutoLaunchForza ? settingAutoLaunchForza.checked : false;
+      const path = settingForzaPath ? settingForzaPath.value.trim() : '';
+      postMessageToHost('updateSettings', {
+        autoLaunchForza: autoLaunch,
+        forzaPath: path
+      });
+      postMessageToHost('launchForzaTest');
+    });
+  }
+
   btnSaveSettings.addEventListener('click', () => {
     const ftp = parseInt(settingFtp.value) || 200;
     const weight = parseFloat(settingWeight ? settingWeight.value : 70.0) || 70.0;
@@ -680,7 +708,9 @@ document.addEventListener('DOMContentLoaded', () => {
       profileRecentDistance: recentDist,
       language: lang,
       autoLaunchX360ce: settingAutoLaunchX360ce ? settingAutoLaunchX360ce.checked : false,
-      x360cePath: settingX360cePath ? settingX360cePath.value.trim() : ''
+      x360cePath: settingX360cePath ? settingX360cePath.value.trim() : '',
+      autoLaunchForza: settingAutoLaunchForza ? settingAutoLaunchForza.checked : false,
+      forzaPath: settingForzaPath ? settingForzaPath.value.trim() : ''
     });
 
     // マップ設定も保存
@@ -786,6 +816,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (x360ceStatusText && data.payload) {
           x360ceStatusText.textContent = (data.payload.success ? '✅ ' : '❌ ') + (data.payload.message || '');
         }
+      } else if (data.type === 'forzaPathSelected') {
+        if (data.payload && data.payload.path && settingForzaPath) {
+          settingForzaPath.value = data.payload.path;
+          if (forzaStatusText) forzaStatusText.textContent = `選択完了: ${data.payload.path}`;
+        }
+      } else if (data.type === 'forzaLaunchResult') {
+        if (forzaStatusText && data.payload) {
+          forzaStatusText.textContent = (data.payload.success ? '✅ ' : '❌ ') + (data.payload.message || '');
+        }
       } else if (data.type === 'config') {
         historyController.setMapConfig(data.payload);
         if (data.payload.defaultMode) {
@@ -873,6 +912,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof data.payload.x360cePath !== 'undefined' && settingX360cePath) {
           settingX360cePath.value = data.payload.x360cePath || '';
+        }
+        if (typeof data.payload.autoLaunchForza !== 'undefined' && settingAutoLaunchForza) {
+          settingAutoLaunchForza.checked = !!data.payload.autoLaunchForza;
+        }
+        if (typeof data.payload.forzaPath !== 'undefined' && settingForzaPath) {
+          settingForzaPath.value = data.payload.forzaPath || '';
         }
       }
     });

@@ -443,6 +443,12 @@ namespace HorizonCyclingApp
                                 string path = root.TryGetProperty("x360cePath", out var xpProp) ? (xpProp.GetString() ?? "") : _bridgeService.Config.X360cePath;
                                 _bridgeService.SetX360ceConfig(autoLaunch, path);
                             }
+                            if (root.TryGetProperty("autoLaunchForza", out var autoForzaProp) || root.TryGetProperty("forzaPath", out var fPathProp))
+                            {
+                                bool autoLaunch = root.TryGetProperty("autoLaunchForza", out var alProp) ? alProp.GetBoolean() : _bridgeService.Config.AutoLaunchForza;
+                                string path = root.TryGetProperty("forzaPath", out var fpProp) ? (fpProp.GetString() ?? "") : _bridgeService.Config.ForzaPath;
+                                _bridgeService.SetForzaConfig(autoLaunch, path);
+                            }
                             SendCurrentConfig();
                         }
                         break;
@@ -869,6 +875,45 @@ namespace HorizonCyclingApp
                         }
                         break;
 
+                    case "selectForzaFileDialog":
+                        Dispatcher.Invoke(() =>
+                        {
+                            var ofd = new Microsoft.Win32.OpenFileDialog
+                            {
+                                Title = "Forza Horizon の実行ファイルまたはショートカットを選択",
+                                Filter = "実行ファイル・ショートカット (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url|実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*",
+                                FileName = "ForzaHorizon6.exe"
+                            };
+                            string currentPath = _bridgeService?.Config.ForzaPath ?? "";
+                            if (!string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
+                            {
+                                ofd.InitialDirectory = Path.GetDirectoryName(currentPath);
+                            }
+                            if (ofd.ShowDialog() == true)
+                            {
+                                string resJson = JsonSerializer.Serialize(new
+                                {
+                                    type = "forzaPathSelected",
+                                    payload = new { path = ofd.FileName }
+                                });
+                                webView.CoreWebView2?.PostWebMessageAsJson(resJson);
+                            }
+                        });
+                        break;
+
+                    case "launchForzaTest":
+                        if (_bridgeService != null)
+                        {
+                            var result = _bridgeService.TryLaunchForza();
+                            string testJson = JsonSerializer.Serialize(new
+                            {
+                                type = "forzaLaunchResult",
+                                payload = new { success = result.Success, message = result.Message }
+                            });
+                            webView.CoreWebView2?.PostWebMessageAsJson(testJson);
+                        }
+                        break;
+
                     #endregion
                 }
             }
@@ -931,7 +976,9 @@ namespace HorizonCyclingApp
                     mapOriginZ = _bridgeService.CoordinateEngine.WorldOriginZ,
                     language = _bridgeService.Language,
                     autoLaunchX360ce = _bridgeService.Config.AutoLaunchX360ce,
-                    x360cePath = _bridgeService.Config.X360cePath
+                    x360cePath = _bridgeService.Config.X360cePath,
+                    autoLaunchForza = _bridgeService.Config.AutoLaunchForza,
+                    forzaPath = _bridgeService.Config.ForzaPath
                 }
             });
             webView.CoreWebView2.PostWebMessageAsJson(configJson);
