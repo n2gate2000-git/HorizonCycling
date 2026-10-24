@@ -452,7 +452,7 @@ namespace HorizonCyclingApp
             double wkg = s.Wkg > 0 ? s.Wkg : (powerWatts / riderWeight);
             txtFreerideWkg.Text = $"{wkg:F1} W/kg";
 
-            double zonePercent = Math.Clamp((powerWatts / Math.Max(1.0, s.Ftp * 1.5)) * 200.0, 0.0, 200.0);
+            double zonePercent = Math.Clamp((powerWatts / Math.Max(1.0, s.Ftp * 1.5)) * 180.0, 0.0, 180.0);
             rectFreeridePowerZoneBar.Width = zonePercent;
             rectFreeridePowerZoneBar.Fill = powerBrush;
 
@@ -461,18 +461,23 @@ namespace HorizonCyclingApp
             if (s.HeartRate > 0)
             {
                 int hr = (int)Math.Round(s.HeartRate);
-                txtFreerideHeartRate.Text = $"{hr} bpm";
+                txtFreerideHeartRate.Text = hr.ToString();
 
-                // HRゾーンバッジ
+                // HRゾーンバッジ & カラー
                 int hrZone = GetHrZoneNumber(hr);
                 txtFreerideHrZone.Text = $"Z{hrZone}";
-                txtFreerideHrZone.Foreground = GetZoneColorBrush(Math.Clamp(hrZone + 1, 1, 7));
+                var hrBrush = GetZoneColorBrush(Math.Clamp(hrZone + 1, 1, 7));
+                txtFreerideHeartRate.Foreground = hrBrush;
+                txtFreerideHrZone.Foreground = hrBrush;
+                borderFreerideHrZone.Background = new SolidColorBrush(Color.FromArgb(38, hrBrush.Color.R, hrBrush.Color.G, hrBrush.Color.B));
             }
             else
             {
-                txtFreerideHeartRate.Text = "-- bpm";
+                txtFreerideHeartRate.Text = "--";
+                txtFreerideHeartRate.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
                 txtFreerideHrZone.Text = "Z0";
                 txtFreerideHrZone.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+                borderFreerideHrZone.Background = new SolidColorBrush(Color.FromArgb(38, 100, 116, 139));
             }
 
             // 4. 勾配 & 標高・獲得標高
