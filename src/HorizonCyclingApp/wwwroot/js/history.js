@@ -18,6 +18,18 @@ class SessionHistoryController {
     this.followPoint = true;
     this.btnFollowHistoryPoint = null;
 
+    // グラフ横軸表示モード ('distance' | 'time')
+    this.chartAxisMode = 'distance';
+    try {
+      const savedMode = localStorage.getItem('horizon_history_axis_mode');
+      if (savedMode === 'time' || savedMode === 'distance') {
+        this.chartAxisMode = savedMode;
+      }
+    } catch (e) {}
+    this.btnHistAxisDist = null;
+    this.btnHistAxisTime = null;
+    this.maxSessionSec = 0;
+
     // マップ座標変換パラメータ (リアルタイム追跡・キャリブレーションと完全一致)
     this.mapOriginX = -86.5;
     this.mapOriginZ = 149.1;
@@ -148,6 +160,21 @@ class SessionHistoryController {
       this.updateFollowButton();
     }
 
+    // 横軸（距離 / 時間）切替ボタン
+    this.btnHistAxisDist = document.getElementById('btnHistAxisDist');
+    this.btnHistAxisTime = document.getElementById('btnHistAxisTime');
+    if (this.btnHistAxisDist) {
+      this.btnHistAxisDist.addEventListener('click', () => {
+        this.setChartAxisMode('distance');
+      });
+    }
+    if (this.btnHistAxisTime) {
+      this.btnHistAxisTime.addEventListener('click', () => {
+        this.setChartAxisMode('time');
+      });
+    }
+    this.updateAxisButtons();
+
     window.addEventListener('languageChanged', () => {
       this.updateFollowButton();
       this.updateChartLanguage();
@@ -159,11 +186,87 @@ class SessionHistoryController {
       }
       if (this.currentPoints && this.currentPoints.length > 0) {
         this.renderHrZoneDistribution(this.currentPoints);
+        this.renderChartData(this.currentPoints);
       }
     });
 
     // 初回履歴読み込み
     this.refreshList();
+  }
+
+  setChartAxisMode(mode) {
+    if (this.chartAxisMode === mode) return;
+    this.chartAxisMode = mode;
+    try {
+      localStorage.setItem('horizon_history_axis_mode', mode);
+    } catch (e) {}
+    this.updateAxisButtons();
+    if (this.currentPoints && this.currentPoints.length > 0) {
+      this.renderChartData(this.currentPoints);
+    }
+  }
+
+  updateAxisButtons() {
+    if (this.btnHistAxisDist) {
+      this.btnHistAxisDist.classList.toggle('active', this.chartAxisMode === 'distance');
+    }
+    if (this.btnHistAxisTime) {
+      this.btnHistAxisTime.classList.toggle('active', this.chartAxisMode === 'time');
+    }
+  }
+
+  getChartXAxisTitle(isEn) {
+    if (this.chartAxisMode === 'time') {
+      return isEn ? 'Time (Elapsed)' : '経過時間';
+    }
+    return isEn ? 'Distance (km)' : '走行距離 (km)';
+  }
+
+  formatElapsed(sec, forceHours = false) {
+    if (!sec || sec < 0) return forceHours ? '00:00:00' : '00:00';
+    const s = Math.floor(sec);
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    if (hrs > 0 || forceHours) {
+      return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  getNiceTimeStep(totalSec) {
+    if (!totalSec || totalSec <= 0) return 60;
+    if (totalSec <= 90) return 15;        // 1.5分以下: 15秒刻み
+    if (totalSec <= 180) return 30;       // 3分以下: 30秒刻み
+    if (totalSec <= 420) return 60;       // 7分以下: 1分刻み (0:00, 1:00...)
+    if (totalSec <= 840) return 120;      // 14分以下: 2分刻み (0:00, 2:00...)
+    if (totalSec <= 2100) return 300;     // 35分以下: 5分刻み (0:00, 5:00, 10:00...)
+    if (totalSec <= 4500) return 600;     // 75分以下: 10分刻み (0:00, 10:00, 20:00...)
+    if (totalSec <= 7200) return 900;     // 2時間以下: 15分刻み (0:00, 15:00, 30:00, 45:00, 1:00:00...)
+    if (totalSec <= 10800) return 1200;   // 3時間以下: 20分刻み (0:00, 20:00, 40:00, 1:00:00...)
+    if (totalSec <= 18000) return 1800;   // 5時間以下: 30分刻み (0:00, 30:00, 1:00:00, 1:30:00...)
+    return 3600;                          // 5時間超: 1時間刻み
+  }
+
+  getNiceDistanceStep(totalKm) {
+    if (!totalKm || totalKm <= 0) return 1.0;
+    if (totalKm <= 1.5) return 0.2;     // 1.5km以下: 0.2km刻み
+    if (totalKm <= 3.5) return 0.5;     // 3.5km以下: 0.5km刻み
+    if (totalKm <= 8.0) return 1.0;     // 8km以下: 1km刻み
+    if (totalKm <= 16.0) return 2.0;    // 16km以下: 2km刻み
+    if (totalKm <= 35.0) return 5.0;    // 35km以下: 5km刻み
+    if (totalKm <= 75.0) return 10.0;   // 75km以下: 10km刻み
+    if (totalKm <= 150.0) return 20.0;  // 150km以下: 20km刻み
+    return 50.0;                        // 150km超: 50km刻み
+  }
+
+  formatDistanceTick(val) {
+    if (val === null || val === undefined) return '';
+    if (val === 0) return '0 km';
+    if (Math.abs(val - Math.round(val)) < 0.001) {
+      return `${Math.round(val)} km`;
+    }
+    return `${Number(val.toFixed(2))} km`;
   }
 
   updateFollowButton() {
@@ -436,6 +539,7 @@ class SessionHistoryController {
         animation: { duration: 250 },
         interaction: {
           mode: 'index',
+          axis: 'x',
           intersect: false
         },
         onHover: (event, elements) => {
@@ -448,15 +552,23 @@ class SessionHistoryController {
         },
         scales: {
           x: {
+            type: 'linear',
+            min: 0,
             grid: { color: 'rgba(255, 255, 255, 0.05)' },
             ticks: {
               color: '#94a3b8',
               font: { family: 'Roboto Mono', size: 10 },
-              maxTicksLimit: 10
+              maxTicksLimit: 12,
+              callback: (val) => {
+                if (this.chartAxisMode === 'time') {
+                  return this.formatElapsed(val, (this.maxSessionSec || 0) >= 3600);
+                }
+                return this.formatDistanceTick(val);
+              }
             },
             title: {
               display: true,
-              text: isEn ? 'Distance (km)' : '走行距離 (km)',
+              text: this.getChartXAxisTitle(isEn),
               color: '#64748b',
               font: { size: 11, weight: 'bold' }
             }
@@ -556,7 +668,18 @@ class SessionHistoryController {
               title: (items) => {
                 if (!items.length) return '';
                 const isEnNow = window.i18n && window.i18n.getLanguage() === 'en';
-                return isEnNow ? `Distance: ${items[0].label}` : `距離: ${items[0].label}`;
+                const idx = items[0].dataIndex;
+                const pt = this.chartPoints && this.chartPoints[idx];
+                if (pt) {
+                  const distStr = `${(pt.DistanceKm ?? pt.distKm ?? 0).toFixed(2)} km`;
+                  const timeStr = this.formatElapsed(pt._elapsedSec ?? 0, (this.maxSessionSec ?? 0) >= 3600);
+                  if (this.chartAxisMode === 'time') {
+                    return isEnNow ? `Time: ${timeStr} (${distStr})` : `時間: ${timeStr} (${distStr})`;
+                  } else {
+                    return isEnNow ? `Distance: ${distStr} (${timeStr})` : `距離: ${distStr} (${timeStr})`;
+                  }
+                }
+                return items[0].label;
               },
               label: (context) => {
                 const isEnNow = window.i18n && window.i18n.getLanguage() === 'en';
@@ -602,7 +725,7 @@ class SessionHistoryController {
 
     if (this.chart.options && this.chart.options.scales) {
       const s = this.chart.options.scales;
-      if (s.x && s.x.title) s.x.title.text = isEn ? 'Distance (km)' : '走行距離 (km)';
+      if (s.x && s.x.title) s.x.title.text = this.getChartXAxisTitle(isEn);
       if (s.yElevation && s.yElevation.title) s.yElevation.title.text = isEn ? 'Elevation (m)' : '標高 (m)';
       if (s.ySpeed && s.ySpeed.title) s.ySpeed.title.text = isEn ? 'Speed (km/h)' : '速度 (km/h)';
       if (s.yPower && s.yPower.title) s.yPower.title.text = isEn ? 'Power (W)' : 'パワー (W)';
@@ -782,43 +905,166 @@ class SessionHistoryController {
     // 2. 心拍ゾーン分布の計算・描画
     this.renderHrZoneDistribution(points);
 
-    // 2. 過去グラフ（Chart.js）描画
-    if (this.chart) {
-      const labels = [];
-      const dataElevation = [];
-      const dataSpeed = [];
-      const dataTargetSpeed = [];
-      const dataPower = [];
-      const dataHeartRate = [];
-      this.chartPoints = [];
+    // 3. 過去グラフ（Chart.js）描画
+    this.renderChartData(points);
+  }
 
-      // 300点程度にダウンサンプリング（点が多すぎる場合のスムーズ表示）
-      const step = Math.max(1, Math.ceil(points.length / 300));
+  renderChartData(points) {
+    if (!this.chart || !points || points.length === 0) return;
 
-      for (let i = 0; i < points.length; i += step) {
-        const pt = points[i];
-        this.chartPoints.push(pt);
-        const distKm = pt.DistanceKm ?? pt.distKm ?? 0;
-        labels.push(`${distKm.toFixed(2)} km`);
-        dataElevation.push(Math.round((pt.Elevation ?? pt.ele ?? 0) * 10) / 10);
-        dataSpeed.push(Math.round((pt.SpeedKmh ?? pt.speed ?? 0) * 10) / 10);
-        dataTargetSpeed.push(Math.round((pt.TargetSpeedKmh ?? pt.targetSpeed ?? 0) * 10) / 10);
-        dataPower.push(Math.round(pt.Power ?? pt.power ?? 0));
-        dataHeartRate.push(Math.round(pt.HeartRate ?? pt.hr ?? 0));
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    const dataElevation = [];
+    const dataSpeed = [];
+    const dataTargetSpeed = [];
+    const dataPower = [];
+    const dataHeartRate = [];
+    this.chartPoints = [];
+
+    // 開始タイムスタンプの検証・取得
+    let hasValidTimestamps = false;
+    let startMs = null;
+    if (points.length > 0) {
+      const firstTime = points[0].Timestamp ?? points[0].timestamp ?? points[0].time;
+      const lastTime = points[points.length - 1].Timestamp ?? points[points.length - 1].timestamp ?? points[points.length - 1].time;
+      if (firstTime && lastTime) {
+        const t0 = new Date(firstTime).getTime();
+        const t1 = new Date(lastTime).getTime();
+        if (!isNaN(t0) && !isNaN(t1) && t1 > t0) {
+          startMs = t0;
+          hasValidTimestamps = true;
+        }
+      }
+    }
+
+    // 全体の最大経過秒数を計算
+    let maxSec = 0;
+    if (this.selectedSession && this.selectedSession.TotalDurationSec && this.selectedSession.TotalDurationSec > 0) {
+      maxSec = this.selectedSession.TotalDurationSec;
+    } else if (this.selectedSession && this.selectedSession.MovingDurationSec && this.selectedSession.MovingDurationSec > 0) {
+      maxSec = this.selectedSession.MovingDurationSec;
+    }
+
+    // 全体の最大距離を計算
+    let maxDistKm = (this.selectedSession && this.selectedSession.DistanceKm) || 0;
+
+    let lastElapsedSec = 0;
+    let lastDistKm = 0;
+
+    // 350点程度にダウンサンプリング（高頻度記録でもスムーズ描画）
+    const step = Math.max(1, Math.ceil(points.length / 350));
+
+    const addChartPoint = (pt, idx) => {
+      let elapsedSec = 0;
+      if (hasValidTimestamps && startMs !== null) {
+        const ptTime = pt.Timestamp ?? pt.timestamp ?? pt.time;
+        const t = ptTime ? new Date(ptTime).getTime() : NaN;
+        if (!isNaN(t) && t >= startMs) {
+          elapsedSec = Math.round((t - startMs) / 1000);
+        } else {
+          elapsedSec = idx;
+        }
+      } else if (this.selectedSession && this.selectedSession.MovingDurationSec > 0) {
+        elapsedSec = Math.round((idx / (points.length - 1 || 1)) * this.selectedSession.MovingDurationSec);
+      } else {
+        elapsedSec = idx;
       }
 
-      this.chart.data.labels = labels;
-      this.chart.data.datasets[0].data = dataElevation;
-      this.chart.data.datasets[1].data = dataSpeed;
-      this.chart.data.datasets[2].data = dataTargetSpeed;
-      this.chart.data.datasets[3].data = dataPower;
-      this.chart.data.datasets[4].data = dataHeartRate;
-      this.chart.update();
+      // 単調増加を保証
+      elapsedSec = Math.max(lastElapsedSec, elapsedSec);
+      lastElapsedSec = elapsedSec;
+      pt._elapsedSec = elapsedSec;
 
-      setTimeout(() => {
-        if (this.chart) this.chart.resize();
-      }, 50);
+      let distKm = Math.round((pt.DistanceKm ?? pt.distKm ?? 0) * 100) / 100;
+      distKm = Math.max(lastDistKm, distKm);
+      lastDistKm = distKm;
+      pt._distKm = distKm;
+
+      this.chartPoints.push(pt);
+
+      const xVal = this.chartAxisMode === 'time' ? elapsedSec : distKm;
+      const ele = Math.round((pt.Elevation ?? pt.ele ?? 0) * 10) / 10;
+      const spd = Math.round((pt.SpeedKmh ?? pt.speed ?? 0) * 10) / 10;
+      const tgtSpd = Math.round((pt.TargetSpeedKmh ?? pt.targetSpeed ?? 0) * 10) / 10;
+      const pwr = Math.round(pt.Power ?? pt.power ?? 0);
+      const hr = Math.round(pt.HeartRate ?? pt.hr ?? 0);
+
+      dataElevation.push({ x: xVal, y: ele });
+      dataSpeed.push({ x: xVal, y: spd });
+      dataTargetSpeed.push({ x: xVal, y: tgtSpd });
+      dataPower.push({ x: xVal, y: pwr });
+      dataHeartRate.push({ x: xVal, y: hr });
+    };
+
+    for (let i = 0; i < points.length; i += step) {
+      addChartPoint(points[i], i);
     }
+    if ((points.length - 1) % step !== 0 && points.length > 1) {
+      addChartPoint(points[points.length - 1], points.length - 1);
+    }
+
+    maxSec = Math.max(maxSec, lastElapsedSec);
+    if (maxSec <= 0) maxSec = 60;
+    this.maxSessionSec = maxSec;
+
+    maxDistKm = Math.max(maxDistKm, lastDistKm);
+    if (maxDistKm <= 0) maxDistKm = 1.0;
+
+    const forceHours = maxSec >= 3600;
+
+    // X軸（linear）のレンジ・目盛り幅・コールバック設定
+    if (this.chart.options && this.chart.options.scales && this.chart.options.scales.x) {
+      const xScale = this.chart.options.scales.x;
+      xScale.type = 'linear';
+      xScale.min = 0;
+
+      if (this.chartAxisMode === 'time') {
+        const timeStep = this.getNiceTimeStep(maxSec);
+        const chartMax = Math.ceil(maxSec / timeStep) * timeStep || timeStep;
+        xScale.max = chartMax;
+        if (!xScale.ticks) xScale.ticks = {};
+        xScale.ticks.autoSkip = false;
+        xScale.ticks.stepSize = timeStep;
+        xScale.ticks.callback = (val) => this.formatElapsed(val, forceHours);
+        if (xScale.title) xScale.title.text = isEn ? 'Time (Elapsed)' : '経過時間';
+
+        xScale.afterBuildTicks = (axis) => {
+          const ticks = [];
+          for (let v = 0; v <= axis.max + 0.001; v += timeStep) {
+            ticks.push({ value: Math.round(v) });
+          }
+          axis.ticks = ticks;
+        };
+      } else {
+        const distStep = this.getNiceDistanceStep(maxDistKm);
+        const chartMax = Math.ceil((maxDistKm * 1000) / (distStep * 1000)) * (distStep * 1000) / 1000 || distStep;
+        xScale.max = chartMax;
+        if (!xScale.ticks) xScale.ticks = {};
+        xScale.ticks.autoSkip = false;
+        xScale.ticks.stepSize = distStep;
+        xScale.ticks.callback = (val) => this.formatDistanceTick(val);
+        if (xScale.title) xScale.title.text = isEn ? 'Distance (km)' : '走行距離 (km)';
+
+        xScale.afterBuildTicks = (axis) => {
+          const ticks = [];
+          for (let v = 0; v <= axis.max + 0.0001; v += distStep) {
+            ticks.push({ value: Math.round(v * 1000) / 1000 });
+          }
+          axis.ticks = ticks;
+        };
+      }
+    }
+
+    this.chart.data.labels = []; // linear 軸では labels 配列は空にして各データ点の x 値を使用
+    this.chart.data.datasets[0].data = dataElevation;
+    this.chart.data.datasets[1].data = dataSpeed;
+    this.chart.data.datasets[2].data = dataTargetSpeed;
+    this.chart.data.datasets[3].data = dataPower;
+    this.chart.data.datasets[4].data = dataHeartRate;
+    this.chart.update();
+
+    setTimeout(() => {
+      if (this.chart) this.chart.resize();
+    }, 50);
   }
 
   // 走行プロファイル推移のホバー位置に対応するポイントをマップ上にハイライト表示
@@ -872,7 +1118,8 @@ class SessionHistoryController {
     const spd = (pt.SpeedKmh ?? pt.speed ?? 0).toFixed(1);
     const pwr = Math.round(pt.Power ?? pt.power ?? 0);
     const hr = Math.round(pt.HeartRate ?? pt.hr ?? 0);
-    let tooltipText = `📍 ${distKm}km | ${ele}m | ${spd}km/h | ${pwr}W`;
+    const timeStr = this.formatElapsed(pt._elapsedSec ?? 0, (this.maxSessionSec ?? 0) >= 3600);
+    let tooltipText = `⏱ ${timeStr} | 📍 ${distKm}km | ${ele}m | ${spd}km/h | ${pwr}W`;
     if (hr > 0) {
       const z = window.getHrZone ? window.getHrZone(hr, this.maxHeartRate, this.restingHeartRate) : null;
       tooltipText += ` | ❤️${hr}${z && z.zone > 0 ? ` (${z.shortName})` : ''}`;

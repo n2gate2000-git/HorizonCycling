@@ -502,7 +502,15 @@
                     <div id="historyMapView" class="history-map-container"></div>
                   </div>
                   <div class="history-chart-wrapper">
-                    <div class="history-section-title" data-i18n="history.chartSectionTitle">📈 走行プロファイル推移 (高度 / 速度 / 目標 / パワー)</div>
+                    <div class="history-section-title">
+                      <span data-i18n="history.chartSectionTitle">📈 走行プロファイル推移 (高度 / 速度 / 目標 / パワー)</span>
+                      <div class="history-chart-tools">
+                        <div class="chart-axis-toggle-group">
+                          <button id="btnHistAxisDist" class="btn-subaction-small active" data-axis="distance" data-i18n="history.axisDistance" data-i18n-title="history.axisDistanceTitle" title="横軸を走行距離で表示">📏 距離</button>
+                          <button id="btnHistAxisTime" class="btn-subaction-small" data-axis="time" data-i18n="history.axisTime" data-i18n-title="history.axisTimeTitle" title="横軸を経過時間で表示">⏱ 時間</button>
+                        </div>
+                      </div>
+                    </div>
                     <div class="history-chart-box">
                       <canvas id="historyChart"></canvas>
                     </div>
