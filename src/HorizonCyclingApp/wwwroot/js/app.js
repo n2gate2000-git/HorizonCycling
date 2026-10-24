@@ -66,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const profEleLoss = document.getElementById('profEleLoss');
   const profDist = document.getElementById('profDist');
   const profCal = document.getElementById('profCal');
+  const profTss = document.getElementById('profTss');
   const btnProfileRecent = document.getElementById('btnProfileRecent');
   const btnProfileAll = document.getElementById('btnProfileAll');
   const profileRecentGroup = document.getElementById('profileRecentGroup');
@@ -1174,6 +1175,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (profEleGain) profEleGain.textContent = `+${Math.round(s.ElevationGainMeters)} m`;
     if (profDist) profDist.textContent = `${s.TotalDistanceKm.toFixed(2)} km`;
     if (profCal) profCal.textContent = `${Math.round(s.CaloriesKcal || 0)} kcal`;
+    if (profTss) {
+      const tssVal = typeof s.Tss === 'number' ? s.Tss : 0;
+      profTss.textContent = tssVal.toFixed(1);
+      const npVal = Math.round(s.NormalizedPowerWatts || 0);
+      const ifVal = (s.IntensityFactor || 0).toFixed(2);
+      profTss.title = `TSS: ${tssVal.toFixed(1)} | NP: ${npVal}W | IF: ${ifVal}`;
+    }
     elevationChart.update(s.ElevationMeters, s.TotalDistanceKm, s.CarSpeedKmh, s.TargetSpeedKmh, s.Power, s.HeartRate);
 
     // 9. ステータスインジケーター

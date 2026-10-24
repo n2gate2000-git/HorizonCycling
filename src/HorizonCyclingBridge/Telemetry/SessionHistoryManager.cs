@@ -21,6 +21,9 @@ namespace HorizonCyclingBridge.Telemetry
         public double AvgPowerWatts { get; set; }
         public double MaxPowerWatts { get; set; }
         public double NormalizedPowerWatts { get; set; }
+        public double Ftp { get; set; } = 200.0;
+        public double IntensityFactor { get; set; } = 0.0;
+        public double Tss { get; set; } = 0.0;
         public double AvgCadence { get; set; }
         public double AvgHeartRate { get; set; }
         public double MaxHeartRate { get; set; }
@@ -72,10 +75,25 @@ namespace HorizonCyclingBridge.Telemetry
                         if (sum.TryGetProperty("avgPowerWatts", out var pwr)) item.AvgPowerWatts = pwr.GetDouble();
                         if (sum.TryGetProperty("maxPowerWatts", out var mpwr)) item.MaxPowerWatts = mpwr.GetDouble();
                         if (sum.TryGetProperty("normalizedPowerWatts", out var np)) item.NormalizedPowerWatts = np.GetDouble();
+                        if (sum.TryGetProperty("ftp", out var ftpVal)) item.Ftp = ftpVal.GetDouble();
+                        if (sum.TryGetProperty("intensityFactor", out var ifVal)) item.IntensityFactor = ifVal.GetDouble();
+                        if (sum.TryGetProperty("tss", out var tssVal)) item.Tss = tssVal.GetDouble();
                         if (sum.TryGetProperty("avgCadence", out var cad)) item.AvgCadence = cad.GetDouble();
                         if (sum.TryGetProperty("avgHeartRate", out var ahr)) item.AvgHeartRate = ahr.GetDouble();
                         if (sum.TryGetProperty("maxHeartRate", out var mhr)) item.MaxHeartRate = mhr.GetDouble();
                         if (sum.TryGetProperty("caloriesKcal", out var cal)) item.CaloriesKcal = cal.GetDouble();
+
+                        // 過去のログ（tssが未保存）への自動フォールバック計算
+                        if (item.Tss == 0 && item.MovingDurationSec > 0)
+                        {
+                            double normPower = item.NormalizedPowerWatts > 0 ? item.NormalizedPowerWatts : item.AvgPowerWatts;
+                            double ftp = item.Ftp > 0 ? item.Ftp : 200.0;
+                            if (normPower > 0 && ftp > 0)
+                            {
+                                item.IntensityFactor = Math.Round(normPower / ftp, 2);
+                                item.Tss = Math.Round((item.MovingDurationSec * Math.Pow(normPower, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0, 1);
+                            }
+                        }
                     }
 
                     list.Add(item);

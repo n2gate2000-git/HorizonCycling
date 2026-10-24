@@ -52,6 +52,9 @@ namespace HorizonCyclingBridge.Core
         public double Throttle { get; set; } = 0.0;
         public double Brake { get; set; } = 0.0;
         public byte Gear { get; set; } = 1;
+        public double Tss { get; set; } = 0.0;
+        public double IntensityFactor { get; set; } = 0.0;
+        public double NormalizedPowerWatts { get; set; } = 0.0;
 
         // 座標・標高・セッション
         public float PositionX { get; set; } = 0.0f;
@@ -709,7 +712,7 @@ namespace HorizonCyclingBridge.Core
                 _sessionManager.AddTrackPoint(lat, lon, pixelX, pixelY, _elevationTracker.CurrentElevation, 0.0, 0.0, _currentPower, _currentCadence, _currentHeartRate, _filteredGrade, _elevationTracker.TotalDistanceMeters / 1000.0);
             }
 
-            var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg);
+            var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
             if (!string.IsNullOrEmpty(summary.SavedFilePath))
             {
                 Log($"[SESSION] Finished. Saved to: {summary.SavedFilePath}");
@@ -735,7 +738,7 @@ namespace HorizonCyclingBridge.Core
             SessionSummary? summary = null;
             if (_sessionManager.PointCount > 0 || _elevationTracker.TotalDistanceMeters > 0)
             {
-                summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg);
+                summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
                 if (!string.IsNullOrEmpty(summary.SavedFilePath))
                 {
                     Log($"[SESSION] Saved previous session before clearing: {summary.SavedFilePath}");
@@ -2009,6 +2012,9 @@ namespace HorizonCyclingBridge.Core
                 Throttle = _lastThrottle,
                 Brake = _lastBrake,
                 Gear = (isTelemetryActive && packet != null) ? packet.Gear : (byte)0,
+                Tss = _sessionManager.GetCurrentTss(_config.Ftp),
+                IntensityFactor = _sessionManager.GetCurrentIntensityFactor(_config.Ftp),
+                NormalizedPowerWatts = _sessionManager.CurrentNormalizedPowerWatts,
 
                 PositionX = _lastValidPositionX,
                 PositionY = _lastValidPositionY,
@@ -2063,7 +2069,7 @@ namespace HorizonCyclingBridge.Core
             {
                 if (_sessionManager.PointCount > 0 || _elevationTracker.TotalDistanceMeters > 0)
                 {
-                    var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg);
+                    var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
                     if (!string.IsNullOrEmpty(summary.SavedFilePath))
                     {
                         Log($"[SESSION] Auto-saved on exit: {summary.SavedFilePath}");

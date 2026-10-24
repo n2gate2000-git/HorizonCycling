@@ -673,5 +673,107 @@ namespace HorizonCycling.Tests
             Assert.Equal(expected, bridge.Language);
             bridge.Dispose();
         }
+
+        [Fact]
+        public void SessionManager_RealTimeTssAndNP_CalculatesCorrectly()
+        {
+            var session = new SessionManager();
+            session.Start();
+
+            // 15秒間 200W で移動状態を更新
+            for (int i = 0; i < 15; i++)
+            {
+                session.UpdateMovingState(true, 1.0, 200.0, 30.0, 70.0);
+                session.AddTrackPoint(35.3606, 138.7274, 500.0, 30.0, 200.0, 90.0, 140.0);
+            }
+
+            Assert.True(session.CurrentNormalizedPowerWatts >= 199.0 && session.CurrentNormalizedPowerWatts <= 201.0,
+                $"NP expected ~200W, got {session.CurrentNormalizedPowerWatts}");
+
+            double ftp = 200.0;
+            double intensity = session.GetCurrentIntensityFactor(ftp);
+            Assert.True(intensity >= 0.99 && intensity <= 1.01, $"IF expected ~1.0, got {intensity}");
+
+            double tss = session.GetCurrentTss(ftp);
+            // 15秒間 FTP (200W) で走った場合: (15 / 3600) * 100 = 0.4166... => 約0.4
+            Assert.True(tss > 0.3 && tss < 0.6, $"TSS expected ~0.4, got {tss}");
+        }
+
+        [Fact]
+        public void SessionManager_StopAndExport_IncludesTssAndFtpInJson()
+        {
+            var session = new SessionManager();
+            session.Start();
+
+            for (int i = 0; i < 15; i++)
+            {
+                session.UpdateMovingState(true, 1.0, 250.0, 35.0, 70.0);
+                session.AddTrackPoint(35.3606, 138.7274, 500.0, 35.0, 250.0, 90.0, 150.0);
+            }
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "HorizonCyclingTest_" + Guid.NewGuid().ToString("N"));
+            var summary = session.StopAndExport(tempDir, 0.5, 5.0, 70.0, 200.0);
+
+            Assert.Equal(200.0, summary.Ftp);
+            Assert.True(summary.IntensityFactor >= 1.2, $"IF expected >= 1.2, got {summary.IntensityFactor}");
+            Assert.True(summary.Tss > 0.5, $"TSS expected > 0.5, got {summary.Tss}");
+
+            Assert.True(File.Exists(summary.SavedJsonPath));
+            string json = File.ReadAllText(summary.SavedJsonPath);
+            Assert.Contains("\"ftp\":200", json);
+            Assert.Contains("\"tss\":", json);
+            Assert.Contains("\"intensityFactor\":", json);
+
+            // HistoryManager で読み込みできるか検証
+            var history = SessionHistoryManager.GetHistoryList(tempDir);
+            Assert.Single(history);
+            Assert.Equal(summary.Tss, history[0].Tss);
+            Assert.Equal(summary.IntensityFactor, history[0].IntensityFactor);
+
+            // クリーンアップ
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+
+        [Fact]
+        public void SessionHistoryManager_FallbackCalculatesTssForLegacyJson()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "HorizonCyclingLegacyTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+
+            // tss, intensityFactor, ftp プロパティのないレガシーJSONを作成 (Moving: 1800秒, NP: 200W)
+            string legacyJson = @"{
+  ""sessionId"": ""legacy_test"",
+  ""startTime"": ""2026-09-01T12:00:00Z"",
+  ""endTime"": ""2026-09-01T12:30:00Z"",
+  ""summary"": {
+    ""totalDurationSec"": 1800.0,
+    ""movingDurationSec"": 1800.0,
+    ""distanceKm"": 15.0,
+    ""elevationGainM"": 100.0,
+    ""avgSpeedKmh"": 30.0,
+    ""maxSpeedKmh"": 40.0,
+    ""avgPowerWatts"": 195.0,
+    ""maxPowerWatts"": 300.0,
+    ""normalizedPowerWatts"": 200.0,
+    ""avgCadence"": 85.0,
+    ""avgHeartRate"": 145.0,
+    ""maxHeartRate"": 165.0,
+    ""caloriesKcal"": 400.0
+  },
+  ""points"": []
+}";
+            File.WriteAllText(Path.Combine(tempDir, "HorizonCycling_legacy_test.json"), legacyJson);
+
+            var list = SessionHistoryManager.GetHistoryList(tempDir);
+            Assert.Single(list);
+            var item = list[0];
+
+            // デフォルト FTP=200W, NP=200W, 1800秒 (30分) => IF=1.0, TSS=50.0
+            Assert.Equal(1.0, item.IntensityFactor);
+            Assert.Equal(50.0, item.Tss);
+
+            // クリーンアップ
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
     }
 }

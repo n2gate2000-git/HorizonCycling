@@ -52,6 +52,9 @@ namespace HorizonCyclingBridge.Telemetry
         public double AvgHeartRate { get; set; }
         public double MaxHeartRate { get; set; }
         public double CaloriesKcal { get; set; }
+        public double Ftp { get; set; } = 200.0;
+        public double IntensityFactor { get; set; } = 0.0;
+        public double Tss { get; set; } = 0.0;
         public string SavedFilePath { get; set; } = "";
         public string SavedJsonPath { get; set; } = "";
     }
@@ -67,6 +70,14 @@ namespace HorizonCyclingBridge.Telemetry
         private bool _isManuallyPaused = false;
         private bool _isCurrentlyMoving = false;
 
+        // リアルタイム NP / TSS 算出用
+        private readonly List<double> _rolling30s = new List<double>();
+        private double _rollingSum = 0.0;
+        private double _sumFourthPower = 0.0;
+        private int _rollingCount = 0;
+        private double _sumPower = 0.0;
+        private int _powerCount = 0;
+
         /// <summary>
         /// 現在セッションのリアルタイム累積消費カロリー (kcal)
         /// </summary>
@@ -75,6 +86,54 @@ namespace HorizonCyclingBridge.Telemetry
             get
             {
                 lock (_lock) return Math.Round(_accumulatedCaloriesKcal, 1);
+            }
+        }
+
+        /// <summary>
+        /// 現在セッションのリアルタイム正規化パワー (NP) (W)
+        /// </summary>
+        public double CurrentNormalizedPowerWatts
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    if (_rollingCount > 0)
+                    {
+                        return Math.Round(Math.Pow(_sumFourthPower / _rollingCount, 0.25), 1);
+                    }
+                    return _powerCount > 0 ? Math.Round(_sumPower / _powerCount, 1) : 0.0;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 指定されたFTPに基づく現在セッションのリアルタイム強弱度 (Intensity Factor, IF)
+        /// </summary>
+        public double GetCurrentIntensityFactor(double ftp)
+        {
+            lock (_lock)
+            {
+                if (ftp <= 0) return 0.0;
+                double np = CurrentNormalizedPowerWatts;
+                if (np <= 0) return 0.0;
+                return Math.Round(np / ftp, 2);
+            }
+        }
+
+        /// <summary>
+        /// 指定されたFTPに基づく現在セッションのリアルタイムTSS (Training Stress Score)
+        /// TSS = (t * NP * IF) / (FTP * 3600) * 100 = (t * NP^2) / (FTP^2 * 3600) * 100
+        /// </summary>
+        public double GetCurrentTss(double ftp)
+        {
+            lock (_lock)
+            {
+                if (ftp <= 0 || _movingSeconds <= 0) return 0.0;
+                double np = CurrentNormalizedPowerWatts;
+                if (np <= 0) return 0.0;
+                double tss = (_movingSeconds * Math.Pow(np, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0;
+                return Math.Round(tss, 1);
             }
         }
 
@@ -133,6 +192,13 @@ namespace HorizonCyclingBridge.Telemetry
                 _lastRecordTime = DateTime.MinValue;
                 _isManuallyPaused = false;
                 _isCurrentlyMoving = false;
+
+                _rolling30s.Clear();
+                _rollingSum = 0.0;
+                _sumFourthPower = 0.0;
+                _rollingCount = 0;
+                _sumPower = 0.0;
+                _powerCount = 0;
             }
         }
 
@@ -253,6 +319,23 @@ namespace HorizonCyclingBridge.Telemetry
                     DistanceKm = distKm,
                     IsTeleport = isTeleport
                 });
+
+                // リアルタイム NP / TSS 算出用のローリング値更新
+                _sumPower += power;
+                _powerCount++;
+                _rolling30s.Add(power);
+                _rollingSum += power;
+                if (_rolling30s.Count > 30)
+                {
+                    _rollingSum -= _rolling30s[0];
+                    _rolling30s.RemoveAt(0);
+                }
+                if (_rolling30s.Count >= 10)
+                {
+                    double rollAvg = _rollingSum / _rolling30s.Count;
+                    _sumFourthPower += Math.Pow(rollAvg, 4);
+                    _rollingCount++;
+                }
             }
         }
 
@@ -264,7 +347,7 @@ namespace HorizonCyclingBridge.Telemetry
             AddTrackPoint(lat, lon, 0, 0, ele, speedKmh, targetSpeedKmh, power, cadence, heartRate, grade, distKm);
         }
 
-        public SessionSummary StopAndExport(string outputDirectory, double totalDistanceKm, double elevationGainM, double riderWeightKg = 70.0)
+        public SessionSummary StopAndExport(string outputDirectory, double totalDistanceKm, double elevationGainM, double riderWeightKg = 70.0, double ftp = 200.0)
         {
             lock (_lock)
             {
@@ -355,6 +438,17 @@ namespace HorizonCyclingBridge.Telemetry
                     else
                     {
                         summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
+                    }
+
+                    // FTP, IF, TSS 算出
+                    summary.Ftp = ftp > 0 ? ftp : 200.0;
+                    if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
+                    {
+                        summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
+                        if (summary.MovingDuration.TotalSeconds > 0)
+                        {
+                            summary.Tss = Math.Round((summary.MovingDuration.TotalSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0, 1);
+                        }
                     }
 
                     // 体重連動カロリー計算: リアルタイム積算値がある場合はそれを採用、なければ仕事量＋体重安静代謝から算出
@@ -490,6 +584,9 @@ namespace HorizonCyclingBridge.Telemetry
                     avgPowerWatts = Math.Round(summary.AvgPowerWatts, 1),
                     maxPowerWatts = Math.Round(summary.MaxPowerWatts, 0),
                     normalizedPowerWatts = Math.Round(summary.NormalizedPowerWatts, 0),
+                    ftp = Math.Round(summary.Ftp, 0),
+                    intensityFactor = Math.Round(summary.IntensityFactor, 2),
+                    tss = Math.Round(summary.Tss, 1),
                     avgCadence = Math.Round(summary.AvgCadence, 0),
                     avgHeartRate = Math.Round(summary.AvgHeartRate, 0),
                     maxHeartRate = Math.Round(summary.MaxHeartRate, 0),

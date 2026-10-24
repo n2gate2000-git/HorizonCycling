@@ -44,6 +44,8 @@ class SessionHistoryController {
     this.histAvgCadence = null;
     this.histAvgHr = null;
     this.histMaxHr = null;
+    this.histTss = null;
+    this.histIf = null;
 
     this.histHrZoneSection = null;
     this.histHrZoneSummary = null;
@@ -79,6 +81,8 @@ class SessionHistoryController {
     this.histAvgCadence = document.getElementById('histAvgCadence');
     this.histAvgHr = document.getElementById('histAvgHr');
     this.histMaxHr = document.getElementById('histMaxHr');
+    this.histTss = document.getElementById('histTss');
+    this.histIf = document.getElementById('histIf');
 
     this.histHrZoneSection = document.getElementById('histHrZoneSection');
     this.histHrZoneSummary = document.getElementById('histHrZoneSummary');
@@ -640,6 +644,12 @@ class SessionHistoryController {
       const movingTimeStr = this.formatSeconds(item.MovingDurationSec);
       const isEn = window.i18n && window.i18n.getLanguage() === 'en';
 
+      const itemTss = typeof item.Tss === 'number' && item.Tss > 0 
+        ? item.Tss 
+        : (item.MovingDurationSec > 0 && (item.NormalizedPowerWatts > 0 || item.AvgPowerWatts > 0)
+          ? ((item.MovingDurationSec * Math.pow(item.NormalizedPowerWatts || item.AvgPowerWatts, 2)) / (Math.pow(item.Ftp || 200, 2) * 3600)) * 100
+          : 0);
+
       card.innerHTML = `
         <div class="h-card-header">
           <span class="h-card-date">${dateStr}</span>
@@ -657,6 +667,10 @@ class SessionHistoryController {
           <div class="h-stat-mini">
             <span class="h-stat-mini-label">${isEn ? 'Avg Power' : '平均パワー'}</span>
             <span class="h-stat-mini-val text-amber">${Math.round(item.AvgPowerWatts)} W</span>
+          </div>
+          <div class="h-stat-mini">
+            <span class="h-stat-mini-label">TSS</span>
+            <span class="h-stat-mini-val text-amber">${Math.round(itemTss)}</span>
           </div>
         </div>
       `;
@@ -691,6 +705,27 @@ class SessionHistoryController {
     if (this.histMaxPower) this.histMaxPower.textContent = `NP: ${Math.round(item.NormalizedPowerWatts)}W / Max: ${Math.round(item.MaxPowerWatts)}W`;
     if (this.histCalories) this.histCalories.textContent = `${Math.round(item.CaloriesKcal)} kcal`;
     if (this.histAvgCadence) this.histAvgCadence.textContent = isEn ? `Avg Cadence: ${Math.round(item.AvgCadence)} rpm` : `平均ケイデンス: ${Math.round(item.AvgCadence)} rpm`;
+
+    // TSS & IF スタッツ
+    const tssVal = typeof item.Tss === 'number' && item.Tss > 0
+      ? item.Tss
+      : (item.MovingDurationSec > 0 && (item.NormalizedPowerWatts > 0 || item.AvgPowerWatts > 0)
+        ? ((item.MovingDurationSec * Math.pow(item.NormalizedPowerWatts || item.AvgPowerWatts, 2)) / (Math.pow(item.Ftp || 200, 2) * 3600)) * 100
+        : 0);
+
+    const ifVal = typeof item.IntensityFactor === 'number' && item.IntensityFactor > 0
+      ? item.IntensityFactor
+      : ((item.NormalizedPowerWatts || item.AvgPowerWatts || 0) > 0 && (item.Ftp || 200) > 0
+        ? (item.NormalizedPowerWatts || item.AvgPowerWatts) / (item.Ftp || 200)
+        : 0);
+
+    if (this.histTss) this.histTss.textContent = tssVal.toFixed(1);
+    if (this.histIf) {
+      const ifText = ifVal > 0 ? ifVal.toFixed(2) : '--';
+      const npVal = Math.round(item.NormalizedPowerWatts || item.AvgPowerWatts || 0);
+      const npText = npVal > 0 ? `${npVal}W` : '--W';
+      this.histIf.textContent = `IF: ${ifText} (NP: ${npText})`;
+    }
 
     // 心拍スタッツ
     const avgHr = Math.round(item.AvgHeartRate || 0);
