@@ -210,6 +210,7 @@
           <button class="tab-btn" data-tab="tabElevation" data-i18n="nav.profile">📈 走行プロファイル</button>
           <button class="tab-btn" data-tab="tabWorkouts" data-i18n="nav.workouts">🏋️ ワークアウト</button>
           <button class="tab-btn" data-tab="tabHistory" data-i18n="nav.history">📜 走行履歴</button>
+          <button class="tab-btn" data-tab="tabCalendar" data-i18n="nav.calendar">📅 カレンダー</button>
           <button class="tab-btn" data-tab="tabLogs" data-i18n="nav.logs">📋 ログ・セッション詳細</button>
         </div>
 
@@ -410,6 +411,7 @@
               <div class="history-sidebar-header">
                 <span class="history-title" data-i18n="history.sidebarTitle">📜 走行ログ一覧</span>
                 <div class="history-actions">
+                  <button id="btnSwitchToCalendar" class="btn-subaction-small" data-i18n="history.viewCalendarBtn" data-i18n-title="history.viewCalendarBtnTitle" title="走行ログをカレンダー形式で表示">📅 カレンダー</button>
                   <button id="btnRefreshHistory" class="btn-subaction-small" data-i18n="history.refreshBtn" data-i18n-title="history.refreshBtnTitle" title="履歴を再読込">🔄 更新</button>
                   <button id="btnOpenActivitiesDir" class="btn-subaction-small" data-i18n="history.openFolderBtn" data-i18n-title="history.openFolderBtnTitle" title="ログ保存フォルダを開く">📂 フォルダ</button>
                 </div>
@@ -511,7 +513,85 @@
           </div>
         </div>
 
-        <!-- TAB 4: System Logs & Summary -->
+        <!-- TAB 5: Activity Calendar -->
+        <div id="tabCalendar" class="tab-content">
+          <div class="calendar-container">
+            <!-- 上部ツールバー: ナビゲーション & 月間サマリー -->
+            <div class="calendar-toolbar">
+              <div class="cal-nav-group">
+                <button id="btnCalPrevMonth" class="cal-nav-btn" data-i18n-title="calendar.prevMonth" title="前月">◀</button>
+                <button id="btnCalToday" class="cal-nav-btn cal-today-btn" data-i18n="calendar.today">今月</button>
+                <button id="btnCalNextMonth" class="cal-nav-btn" data-i18n-title="calendar.nextMonth" title="翌月">▶</button>
+                <span id="calCurrentMonthTitle" class="cal-month-title">2026年 10月</span>
+              </div>
+              <div class="cal-monthly-summary">
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumRides">🚴 ライド</span>
+                  <span id="calSumRides" class="cal-sum-val">0回</span>
+                </div>
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumDistance">📏 距離</span>
+                  <span id="calSumDistance" class="cal-sum-val text-orange">0.0 km</span>
+                </div>
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumTime">⏱ 時間</span>
+                  <span id="calSumTime" class="cal-sum-val text-cyan">00:00</span>
+                </div>
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumElev">⛰ 獲得標高</span>
+                  <span id="calSumElev" class="cal-sum-val text-green">+0 m</span>
+                </div>
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumTss">⚡ TSS</span>
+                  <span id="calSumTss" class="cal-sum-val text-amber">0</span>
+                </div>
+                <div class="cal-sum-item">
+                  <span class="cal-sum-label" data-i18n="calendar.sumCalories">🔥 消費</span>
+                  <span id="calSumCalories" class="cal-sum-val text-rose">0 kcal</span>
+                </div>
+                <div class="cal-toolbar-actions">
+                  <button id="btnSwitchToHistoryList" class="btn-subaction-small" data-i18n="history.sidebarTitle" title="走行ログ一覧リストを開く">📜 走行ログ一覧</button>
+                  <button id="btnRefreshCalendar" class="btn-subaction-small" data-i18n="calendar.refreshBtn" data-i18n-title="calendar.refreshBtnTitle" title="更新">🔄 更新</button>
+                  <button id="btnOpenCalendarActivitiesDir" class="btn-subaction-small" data-i18n="history.openFolderBtn" data-i18n-title="history.openFolderBtnTitle" title="フォルダ">📂 フォルダ</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- カレンダーメインエリア (左: グリッド + 週サマリー, 右: 日別詳細パネル) -->
+            <div class="calendar-main-body">
+              <div class="calendar-grid-wrapper">
+                <div class="calendar-grid-header">
+                  <div class="cal-weekday-header" data-weekday="0">月</div>
+                  <div class="cal-weekday-header" data-weekday="1">火</div>
+                  <div class="cal-weekday-header" data-weekday="2">水</div>
+                  <div class="cal-weekday-header" data-weekday="3">木</div>
+                  <div class="cal-weekday-header" data-weekday="4">金</div>
+                  <div class="cal-weekday-header sat" data-weekday="5">土</div>
+                  <div class="cal-weekday-header sun" data-weekday="6">日</div>
+                  <div class="cal-weekday-header week-total-header" data-i18n="calendar.weekTotal">週計</div>
+                </div>
+                <div id="calendarDaysGrid" class="calendar-days-grid">
+                  <!-- JSで動的にカレンダーセルを生成 -->
+                </div>
+              </div>
+
+              <!-- 右ペイン: 選択した日のアクティビティ詳細 -->
+              <div class="calendar-day-detail-panel" id="calDayDetailPanel">
+                <div class="cal-detail-header">
+                  <div class="cal-detail-header-left">
+                    <span id="calSelectedDateTitle" class="cal-detail-date">2026/10/24 (土)</span>
+                    <span id="calSelectedDayCount" class="cal-detail-badge">0件</span>
+                  </div>
+                </div>
+                <div id="calSelectedDayList" class="cal-detail-rides-list">
+                  <!-- 選択した日のセッションカード一覧 -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: System Logs & Summary -->
         <div id="tabLogs" class="tab-content">
           <div class="logs-container">
             <div class="logs-header">
@@ -946,6 +1026,7 @@
   <script src="js/map.js"></script>
   <script src="js/chart.js"></script>
   <script src="js/history.js"></script>
+  <script src="js/calendar.js"></script>
   <script src="js/workout.js"></script>
   <script src="js/app.js"></script>
 </body>

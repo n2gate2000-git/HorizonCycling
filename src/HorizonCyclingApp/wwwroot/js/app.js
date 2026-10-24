@@ -14,6 +14,10 @@ document.addEventListener('DOMContentLoaded', () => {
   historyController.init();
   window.historyController = historyController;
 
+  const calendarController = new ActivityCalendarController();
+  calendarController.init();
+  window.calendarController = calendarController;
+
   // DOM要素の参照
   const powerVal = document.getElementById('powerVal');
   const wkgVal = document.getElementById('wkgVal');
@@ -254,6 +258,11 @@ document.addEventListener('DOMContentLoaded', () => {
         historyController.invalidateSize();
         historyController.refreshList();
       }
+      // カレンダータブが表示されたら再描画と最新一覧取得
+      if (targetTabId === 'tabCalendar') {
+        calendarController.render();
+        historyController.refreshList();
+      }
     });
   });
 
@@ -400,6 +409,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('languageChanged', () => {
     updateMapButtonsText();
+    if (window.calendarController) {
+      window.calendarController.render();
+    }
   });
 
   // キャリブレーション（位置合わせモード）
@@ -764,6 +776,7 @@ document.addEventListener('DOMContentLoaded', () => {
         handleSessionSaved(data.payload);
       } else if (data.type === 'historyList') {
         historyController.handleHistoryList(data.payload);
+        calendarController.setSessions(data.payload);
       } else if (data.type === 'historyDetail') {
         historyController.handleHistoryDetail(data.payload, data);
       } else if (data.type === 'historyDeleted') {
