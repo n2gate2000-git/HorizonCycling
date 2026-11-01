@@ -152,6 +152,7 @@
         statTssMini: "TSS",
         intensityFactor: "強度係数 (IF)",
         hrZoneSectionTitle: "❤️ 心拍ゾーン分布 (HR Zone Distribution)",
+        powerZoneSectionTitle: "⚡ パワーゾーン分布 (Power Zone Distribution)",
         mapSectionTitle: "🗺 走行ルート軌跡 (Forza Horizon 6 マップ)",
         followPointBtn: "📍 自動追従: {state}",
         fitRouteBtn: "🔍 全体表示",
@@ -196,7 +197,8 @@
         chartTooltipTgt: " 目標速度: {val} km/h",
         chartTooltipPwr: " パワー: {val} W",
         chartTooltipHr: " 心拍数: {val} bpm",
-        hrSummary: "計測: {dur} | 平均: {avg} bpm | 最大: {max} bpm"
+        hrSummary: "計測: {dur} | 平均: {avg} bpm | 最大: {max} bpm",
+        powerSummary: "計測: {dur} | FTP: {ftp} W | 平均: {avg} W | 最大: {max} W"
       },
       logs: {
         sessionCardTitle: "現在のセッション情報",
@@ -483,6 +485,7 @@
         statTssMini: "TSS",
         intensityFactor: "Intensity Factor (IF)",
         hrZoneSectionTitle: "❤️ HR Zone Distribution",
+        powerZoneSectionTitle: "⚡ Power Zone Distribution",
         mapSectionTitle: "🗺 Route Track (Forza Horizon 6 Map)",
         followPointBtn: "📍 Auto-follow: {state}",
         fitRouteBtn: "🔍 Fit Route",
@@ -527,7 +530,8 @@
         chartTooltipTgt: " Target: {val} km/h",
         chartTooltipPwr: " Power: {val} W",
         chartTooltipHr: " HR: {val} bpm",
-        hrSummary: "Duration: {dur} | Avg: {avg} bpm | Max: {max} bpm"
+        hrSummary: "Duration: {dur} | Avg: {avg} bpm | Max: {max} bpm",
+        powerSummary: "Duration: {dur} | FTP: {ftp} W | Avg: {avg} W | Max: {max} W"
       },
       logs: {
         sessionCardTitle: "Current Session Telemetry",

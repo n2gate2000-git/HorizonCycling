@@ -64,8 +64,15 @@ class SessionHistoryController {
     this.histHrZoneDistBar = null;
     this.histHrZoneDistLegend = null;
 
+    this.histPowerZoneSection = null;
+    this.histPowerZoneSummary = null;
+    this.histPowerZoneDistBar = null;
+    this.histPowerZoneDistLegend = null;
+
     this.maxHeartRate = 190;
     this.restingHeartRate = 60;
+    this.ftp = 200;
+    this.currentDetailSummary = null;
 
     this.btnRefreshHistory = null;
     this.btnOpenActivitiesDir = null;
@@ -100,6 +107,11 @@ class SessionHistoryController {
     this.histHrZoneSummary = document.getElementById('histHrZoneSummary');
     this.histHrZoneDistBar = document.getElementById('histHrZoneDistBar');
     this.histHrZoneDistLegend = document.getElementById('histHrZoneDistLegend');
+
+    this.histPowerZoneSection = document.getElementById('histPowerZoneSection');
+    this.histPowerZoneSummary = document.getElementById('histPowerZoneSummary');
+    this.histPowerZoneDistBar = document.getElementById('histPowerZoneDistBar');
+    this.histPowerZoneDistLegend = document.getElementById('histPowerZoneDistLegend');
 
     this.btnRefreshHistory = document.getElementById('btnRefreshHistory');
     this.btnOpenActivitiesDir = document.getElementById('btnOpenActivitiesDir');
@@ -186,6 +198,7 @@ class SessionHistoryController {
       }
       if (this.currentPoints && this.currentPoints.length > 0) {
         this.renderHrZoneDistribution(this.currentPoints);
+        this.renderPowerZoneDistribution(this.currentPoints, this.currentDetailSummary);
         this.renderChartData(this.currentPoints);
       }
     });
@@ -284,6 +297,21 @@ class SessionHistoryController {
     if (this.currentPoints && this.currentPoints.length > 0) {
       this.renderHrZoneDistribution(this.currentPoints);
     }
+  }
+
+  setFtpConfig(ftp) {
+    if (ftp && ftp > 0) this.ftp = ftp;
+    if (this.currentPoints && this.currentPoints.length > 0) {
+      this.renderPowerZoneDistribution(this.currentPoints, this.currentDetailSummary);
+    }
+  }
+
+  getEffectiveFtp(detailSummary = this.currentDetailSummary) {
+    const sumFtp = detailSummary && (detailSummary.ftp ?? detailSummary.Ftp);
+    if (sumFtp && sumFtp > 0) return sumFtp;
+    const sessFtp = this.selectedSession && (this.selectedSession.Ftp ?? this.selectedSession.ftp);
+    if (sessFtp && sessFtp > 0) return sessFtp;
+    return (this.ftp && this.ftp > 0) ? this.ftp : 200;
   }
 
   postMessage(action, payload = {}) {
@@ -688,7 +716,16 @@ class SessionHistoryController {
                 if (context.datasetIndex === 0) return isEnNow ? ` Elevation: ${val.toFixed(1)} m` : ` 標高: ${val.toFixed(1)} m`;
                 if (context.datasetIndex === 1) return isEnNow ? ` Speed: ${val.toFixed(1)} km/h` : ` 速度: ${val.toFixed(1)} km/h`;
                 if (context.datasetIndex === 2) return isEnNow ? ` Target Speed: ${val.toFixed(1)} km/h` : ` 目標速度: ${val.toFixed(1)} km/h`;
-                if (context.datasetIndex === 3) return isEnNow ? ` Power: ${Math.round(val)} W` : ` パワー: ${Math.round(val)} W`;
+                if (context.datasetIndex === 3) {
+                  const pwrVal = Math.round(val);
+                  let zText = '';
+                  if (pwrVal > 0 && window.getPowerZone) {
+                    const effFtp = this.getEffectiveFtp();
+                    const z = window.getPowerZone(pwrVal, effFtp);
+                    if (z && z.zone > 0) zText = ` (${z.shortName} ${z.name})`;
+                  }
+                  return isEnNow ? ` Power: ${pwrVal} W${zText}` : ` パワー: ${pwrVal} W${zText}`;
+                }
                 if (context.datasetIndex === 4) {
                   const hrVal = Math.round(val);
                   let zText = '';
@@ -906,12 +943,14 @@ class SessionHistoryController {
     if (!data || !data.points) return;
     const points = data.points;
     this.currentPoints = points;
+    this.currentDetailSummary = data.summary || null;
 
     // 1. 地図にトラックポイント描画 (リアルタイムマップ追跡の位置合わせと完全に一致)
     this.redrawTrack(true);
 
-    // 2. 心拍ゾーン分布の計算・描画
+    // 2. 心拍ゾーン分布およびパワーゾーン分布の計算・描画
     this.renderHrZoneDistribution(points);
+    this.renderPowerZoneDistribution(points, this.currentDetailSummary);
 
     // 3. 過去グラフ（Chart.js）描画
     this.renderChartData(points);
@@ -1302,6 +1341,135 @@ class SessionHistoryController {
         `;
       });
       this.histHrZoneDistLegend.innerHTML = legendHtml;
+    }
+  }
+
+  renderPowerZoneDistribution(points, detailSummary = this.currentDetailSummary) {
+    if (!this.histPowerZoneSection) return;
+
+    if (!points || points.length === 0) {
+      this.histPowerZoneSection.classList.add('hidden');
+      return;
+    }
+
+    const effectiveFtp = this.getEffectiveFtp(detailSummary);
+
+    // コーガン方式 7段階パワーゾーンごとの滞在時間（秒数）を集計
+    const zoneSeconds = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
+    let totalPowerSec = 0;
+    let sumPower = 0;
+    let powerCount = 0;
+    let maxPowerFound = 0;
+
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
+      const pwr = pt.Power ?? pt.power ?? 0;
+      if (pwr > 0) {
+        let dt = 1;
+        const curTs = pt.Timestamp ?? pt.timestamp ?? pt.time;
+        const prevTs = i > 0 ? (points[i - 1].Timestamp ?? points[i - 1].timestamp ?? points[i - 1].time) : null;
+        if (i > 0 && prevTs && curTs) {
+          const tPrev = new Date(prevTs).getTime();
+          const tCur = new Date(curTs).getTime();
+          const diffSec = (tCur - tPrev) / 1000;
+          if (diffSec > 0 && diffSec <= 5) {
+            dt = diffSec;
+          }
+        }
+        sumPower += pwr;
+        powerCount++;
+        if (pwr > maxPowerFound) maxPowerFound = pwr;
+
+        let zoneNum = 1;
+        if (window.getPowerZone) {
+          const z = window.getPowerZone(pwr, effectiveFtp);
+          if (z && z.zone >= 1 && z.zone <= 7) zoneNum = z.zone;
+        } else {
+          const ratio = pwr / effectiveFtp;
+          if (ratio >= 1.50) zoneNum = 7;
+          else if (ratio >= 1.20) zoneNum = 6;
+          else if (ratio >= 1.05) zoneNum = 5;
+          else if (ratio >= 0.90) zoneNum = 4;
+          else if (ratio >= 0.75) zoneNum = 3;
+          else if (ratio >= 0.55) zoneNum = 2;
+          else zoneNum = 1;
+        }
+
+        zoneSeconds[zoneNum] += dt;
+        totalPowerSec += dt;
+      }
+    }
+
+    // パワーデータが無い場合は非表示
+    if (totalPowerSec <= 0 || powerCount === 0) {
+      this.histPowerZoneSection.classList.add('hidden');
+      return;
+    }
+
+    this.histPowerZoneSection.classList.remove('hidden');
+
+    const avgPowerCalc = Math.round(sumPower / powerCount);
+    const maxPowerDisp = Math.round(Math.max(maxPowerFound, this.selectedSession?.MaxPowerWatts || 0));
+    const ftpDisp = Math.round(effectiveFtp);
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+
+    // サマリー表示
+    if (this.histPowerZoneSummary) {
+      this.histPowerZoneSummary.textContent = isEn
+        ? `Duration: ${this.formatSeconds(totalPowerSec)} | FTP: ${ftpDisp} W | Avg: ${avgPowerCalc} W | Max: ${maxPowerDisp} W`
+        : `計測: ${this.formatSeconds(totalPowerSec)} | FTP: ${ftpDisp} W | 平均: ${avgPowerCalc} W | 最大: ${maxPowerDisp} W`;
+    }
+
+    // 7つのパワーゾーン範囲一覧を取得
+    const calc = (pct) => Math.round(effectiveFtp * (pct / 100));
+    const ranges = window.getPowerZoneRanges ? window.getPowerZoneRanges(effectiveFtp) : [
+      { zone: 1, name: isEn ? 'Recovery' : '回復', shortName: 'Z1', min: 1, max: Math.max(1, calc(55) - 1), thresholdWatts: calc(55), pctText: '<55%', color: '#64748b' },
+      { zone: 2, name: isEn ? 'Endurance' : '有酸素', shortName: 'Z2', min: calc(55), max: Math.max(calc(55), calc(75) - 1), pctText: '55-74%', color: '#3b82f6' },
+      { zone: 3, name: isEn ? 'Tempo' : 'テンポ', shortName: 'Z3', min: calc(75), max: Math.max(calc(75), calc(90) - 1), pctText: '75-89%', color: '#10b981' },
+      { zone: 4, name: isEn ? 'Threshold' : '乳酸閾値', shortName: 'Z4', min: calc(90), max: Math.max(calc(90), calc(105) - 1), pctText: '90-104%', color: '#eab308' },
+      { zone: 5, name: 'VO2Max', shortName: 'Z5', min: calc(105), max: Math.max(calc(105), calc(120) - 1), pctText: '105-119%', color: '#f97316' },
+      { zone: 6, name: isEn ? 'Anaerobic' : '無酸素', shortName: 'Z6', min: calc(120), max: Math.max(calc(120), calc(150) - 1), pctText: '120-149%', color: '#ef4444' },
+      { zone: 7, name: isEn ? 'Neuromuscular' : '神経筋', shortName: 'Z7', min: calc(150), max: null, pctText: '150%+', color: '#a855f7' }
+    ];
+
+    // 1. スタックバー生成
+    if (this.histPowerZoneDistBar) {
+      let barHtml = '';
+      ranges.forEach(r => {
+        const sec = zoneSeconds[r.zone] || 0;
+        const pct = (sec / totalPowerSec) * 100;
+        if (pct > 0) {
+          barHtml += `<div class="power-zone-dist-bar-seg pzone-${r.zone}" style="width: ${pct.toFixed(2)}%;" title="${r.shortName} ${r.name} (${r.pctText}): ${pct.toFixed(1)}% (${this.formatSeconds(sec)})"></div>`;
+        }
+      });
+      this.histPowerZoneDistBar.innerHTML = barHtml;
+    }
+
+    // 2. 凡例グリッド生成 (7ゾーン)
+    if (this.histPowerZoneDistLegend) {
+      let legendHtml = '';
+      ranges.forEach(r => {
+        const sec = zoneSeconds[r.zone] || 0;
+        const pct = (sec / totalPowerSec) * 100;
+        const z1Limit = r.thresholdWatts || (r.max + 1);
+        const rangeText = r.zone === 1
+          ? `< ${z1Limit} W (${r.pctText})`
+          : (r.zone === 7 ? `≥ ${r.min} W (${r.pctText})` : `${r.min} - ${r.max} W (${r.pctText})`);
+        legendHtml += `
+          <div class="hr-zone-legend-item">
+            <div class="hr-zone-legend-header">
+              <span class="power-zone-dot pzone-${r.zone}"></span>
+              <span>${r.shortName} ${r.name}</span>
+            </div>
+            <span class="hr-zone-range">${rangeText}</span>
+            <div class="hr-zone-legend-val">
+              <span class="hr-zone-time">${this.formatSeconds(sec)}</span>
+              <span class="hr-zone-pct">${pct.toFixed(1)}%</span>
+            </div>
+          </div>
+        `;
+      });
+      this.histPowerZoneDistLegend.innerHTML = legendHtml;
     }
   }
 

@@ -219,6 +219,49 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
   };
 
+  // パワーゾーン判定共通ヘルパー (コーガン方式 7段階パワーゾーン / FTP基準)
+  window.getPowerZone = function(power, ftp = currentFtp) {
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    if (!power || power <= 0) {
+      return { zone: 0, pct: 0, name: isEn ? 'No Power' : '未出力', shortName: 'Z0', color: '#64748b' };
+    }
+    const safeFtp = (ftp && ftp > 0) ? ftp : 200;
+    const ratio = power / safeFtp;
+    const pct = Math.round(ratio * 100);
+
+    if (ratio >= 1.50) {
+      return { zone: 7, pct, name: isEn ? 'Neuromuscular' : '神経筋', shortName: 'Z7', color: '#a855f7' };
+    } else if (ratio >= 1.20) {
+      return { zone: 6, pct, name: isEn ? 'Anaerobic' : '無酸素', shortName: 'Z6', color: '#ef4444' };
+    } else if (ratio >= 1.05) {
+      return { zone: 5, pct, name: 'VO2Max', shortName: 'Z5', color: '#f97316' };
+    } else if (ratio >= 0.90) {
+      return { zone: 4, pct, name: isEn ? 'Threshold' : '乳酸閾値', shortName: 'Z4', color: '#eab308' };
+    } else if (ratio >= 0.75) {
+      return { zone: 3, pct, name: isEn ? 'Tempo' : 'テンポ', shortName: 'Z3', color: '#10b981' };
+    } else if (ratio >= 0.55) {
+      return { zone: 2, pct, name: isEn ? 'Endurance' : '有酸素', shortName: 'Z2', color: '#3b82f6' };
+    } else {
+      return { zone: 1, pct, name: isEn ? 'Recovery' : '回復', shortName: 'Z1', color: '#64748b' };
+    }
+  };
+
+  // 各パワーゾーンのワット範囲 (W) 取得ヘルパー (コーガン方式 7段階)
+  window.getPowerZoneRanges = function(ftp = currentFtp) {
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    const safeFtp = (ftp && ftp > 0) ? ftp : 200;
+    const calc = (pct) => Math.round(safeFtp * (pct / 100));
+    return [
+      { zone: 1, name: isEn ? 'Recovery' : '回復', shortName: 'Z1', min: 1, max: Math.max(1, calc(55) - 1), thresholdWatts: calc(55), pctText: '<55%', color: '#64748b' },
+      { zone: 2, name: isEn ? 'Endurance' : '有酸素', shortName: 'Z2', min: calc(55), max: Math.max(calc(55), calc(75) - 1), pctText: '55-74%', color: '#3b82f6' },
+      { zone: 3, name: isEn ? 'Tempo' : 'テンポ', shortName: 'Z3', min: calc(75), max: Math.max(calc(75), calc(90) - 1), pctText: '75-89%', color: '#10b981' },
+      { zone: 4, name: isEn ? 'Threshold' : '乳酸閾値', shortName: 'Z4', min: calc(90), max: Math.max(calc(90), calc(105) - 1), pctText: '90-104%', color: '#eab308' },
+      { zone: 5, name: 'VO2Max', shortName: 'Z5', min: calc(105), max: Math.max(calc(105), calc(120) - 1), pctText: '105-119%', color: '#f97316' },
+      { zone: 6, name: isEn ? 'Anaerobic' : '無酸素', shortName: 'Z6', min: calc(120), max: Math.max(calc(120), calc(150) - 1), pctText: '120-149%', color: '#ef4444' },
+      { zone: 7, name: isEn ? 'Neuromuscular' : '神経筋', shortName: 'Z7', min: calc(150), max: null, pctText: '150%+', color: '#a855f7' }
+    ];
+  };
+
   // タブ切り替え処理
   const tabButtons = document.querySelectorAll('.tab-btn');
   const tabContents = document.querySelectorAll('.tab-content');
@@ -705,8 +748,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.i18n.setLanguage(lang);
     elevationChart.setRecentDistance(recentDist);
     if (elevationChart.setHrConfig) elevationChart.setHrConfig(maxHr, restingHr);
-    if (window.historyController && window.historyController.setHrConfig) {
-      window.historyController.setHrConfig(maxHr, restingHr);
+    if (window.historyController) {
+      if (window.historyController.setHrConfig) window.historyController.setHrConfig(maxHr, restingHr);
+      if (window.historyController.setFtpConfig) window.historyController.setFtpConfig(ftp);
     }
     if (selectProfileRecentDistance) selectProfileRecentDistance.value = recentDist.toString();
     const diffVal = settingDifficulty ? (parseInt(settingDifficulty.value) || 50) : 50;
@@ -888,8 +932,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (elevationChart.setHrConfig) {
           elevationChart.setHrConfig(currentMaxHr, currentRestingHr);
         }
-        if (window.historyController && window.historyController.setHrConfig) {
-          window.historyController.setHrConfig(currentMaxHr, currentRestingHr);
+        if (window.historyController) {
+          if (window.historyController.setHrConfig) window.historyController.setHrConfig(currentMaxHr, currentRestingHr);
+          if (window.historyController.setFtpConfig) window.historyController.setFtpConfig(currentFtp);
         }
         if (data.payload.powerSourceName && currentDeviceText) {
           currentDeviceText.textContent = data.payload.powerSourceName;

@@ -61,10 +61,12 @@
         <button id="btnLangToggle" class="btn-lang" title="表示言語を切り替え (Switch Language)">
           🌐 日本語
         </button>
-        <button id="btnToggleOverlay" class="btn-action btn-overlay-hud" data-i18n="header.overlayBtn" data-i18n-title="header.overlayBtnTitle" title="Forza Horizonの最前面にZwift風HUDを表示/非表示">
+        <button id="btnToggleOverlay" class="btn-action btn-overlay-hud" data-i18n="header.overlayBtn"
+          data-i18n-title="header.overlayBtnTitle" title="Forza Horizonの最前面にZwift風HUDを表示/非表示">
           🖥️ 最前面HUD
         </button>
-        <button id="btnFinishSession" class="btn-action btn-save" data-i18n="header.saveBtn" data-i18n-title="header.saveBtnTitle" title="走行を終了してGPX/FITログを保存">
+        <button id="btnFinishSession" class="btn-action btn-save" data-i18n="header.saveBtn"
+          data-i18n-title="header.saveBtnTitle" title="走行を終了してGPX/FITログを保存">
           💾 保存
         </button>
         <button id="btnSettings" class="btn-icon" data-i18n-title="header.settingsBtnTitle" title="設定">
@@ -271,14 +273,16 @@
                 <span class="stat-value text-orange" id="profCal">0 kcal</span>
               </div>
               <div class="stat-item">
-                <span class="stat-label" data-i18n="profile.tss" data-i18n-title="profile.tssTitle" title="トレーニングストレススコア (TSS)">TSS</span>
+                <span class="stat-label" data-i18n="profile.tss" data-i18n-title="profile.tssTitle"
+                  title="トレーニングストレススコア (TSS)">TSS</span>
                 <span class="stat-value text-amber" id="profTss">0.0</span>
               </div>
             </div>
             <div class="profile-view-toggle">
               <div class="profile-recent-group active" id="profileRecentGroup">
                 <button id="btnProfileRecent" class="profile-toggle-btn active" data-mode="recent"
-                  data-i18n="profile.recentBtn" data-i18n-title="profile.recentBtnTitle" title="直近プロファイルを表示">🔍 直近</button>
+                  data-i18n="profile.recentBtn" data-i18n-title="profile.recentBtnTitle" title="直近プロファイルを表示">🔍
+                  直近</button>
                 <select id="selectProfileRecentDistance" class="profile-distance-select"
                   data-i18n-title="profile.recentDistanceTitle" title="直近表示の距離を選択 (100m〜1000m)">
                   <option value="100">100m</option>
@@ -293,7 +297,8 @@
                   <option value="1000">1000m</option>
                 </select>
               </div>
-              <button id="btnProfileAll" class="profile-toggle-btn" data-mode="all" data-i18n="profile.allBtn" data-i18n-title="profile.allBtnTitle" title="スタートからの全走行プロファイルを表示">🗺 全走行距離</button>
+              <button id="btnProfileAll" class="profile-toggle-btn" data-mode="all" data-i18n="profile.allBtn"
+                data-i18n-title="profile.allBtnTitle" title="スタートからの全走行プロファイルを表示">🗺 全走行距離</button>
             </div>
           </div>
           <div class="chart-wrapper">
@@ -308,13 +313,19 @@
             <div class="workout-library-pane">
               <div class="workout-lib-toolbar">
                 <div class="workout-search-box">
-                  <input type="text" id="workoutSearchInput" data-i18n-placeholder="workout.searchPlaceholder" placeholder="🔍 ワークアウト検索...">
+                  <input type="text" id="workoutSearchInput" data-i18n-placeholder="workout.searchPlaceholder"
+                    placeholder="🔍 ワークアウト検索...">
                 </div>
                 <div class="workout-lib-buttons">
-                  <button id="btnStartRampTest" class="btn-subaction-small btn-highlight" data-i18n="workout.rampTestBtn" data-i18n-title="workout.rampTestBtnTitle" title="FTPを自動計測するランプテストを開始">⚡ ランプテスト(FTP計測)</button>
-                  <button id="btnImportWorkout" class="btn-subaction-small" data-i18n="workout.importBtn" data-i18n-title="workout.importBtnTitle" title="ワークアウトファイルを取り込む">📂 取込</button>
-                  <button id="btnOpenWorkoutsFolder" class="btn-subaction-small" data-i18n="workout.folderBtn" data-i18n-title="workout.folderBtnTitle" title="ワークアウト保存フォルダを開く">📁 フォルダ</button>
-                  <button id="btnRefreshWorkouts" class="btn-subaction-small" data-i18n-title="workout.refreshBtnTitle" title="ライブラリ更新">🔄</button>
+                  <button id="btnStartRampTest" class="btn-subaction-small btn-highlight"
+                    data-i18n="workout.rampTestBtn" data-i18n-title="workout.rampTestBtnTitle"
+                    title="FTPを自動計測するランプテストを開始">⚡ ランプテスト(FTP計測)</button>
+                  <button id="btnImportWorkout" class="btn-subaction-small" data-i18n="workout.importBtn"
+                    data-i18n-title="workout.importBtnTitle" title="ワークアウトファイルを取り込む">📂 取込</button>
+                  <button id="btnOpenWorkoutsFolder" class="btn-subaction-small" data-i18n="workout.folderBtn"
+                    data-i18n-title="workout.folderBtnTitle" title="ワークアウト保存フォルダを開く">📁 フォルダ</button>
+                  <button id="btnRefreshWorkouts" class="btn-subaction-small" data-i18n-title="workout.refreshBtnTitle"
+                    title="ライブラリ更新">🔄</button>
                 </div>
               </div>
               <div id="workoutCategoriesList" class="workout-categories-container">
@@ -328,17 +339,21 @@
               <div id="workoutActiveControls" class="workout-active-controls hidden">
                 <div class="active-badge" data-i18n="workout.activeWorkout">● ワークアウト実行中 (ERGモード)</div>
                 <div class="active-ctrl-buttons">
-                  <button id="btnPrevActive" class="btn-subaction-small" data-i18n-title="workout.prevStepBtnTitle">⏮</button>
+                  <button id="btnPrevActive" class="btn-subaction-small"
+                    data-i18n-title="workout.prevStepBtnTitle">⏮</button>
                   <button id="btnPauseActive" class="btn-subaction-small">⏸</button>
-                  <button id="btnSkipActive" class="btn-subaction-small" data-i18n-title="workout.skipStepBtnTitle">⏭</button>
-                  <button id="btnStopActive" class="btn-subaction-small btn-danger" data-i18n="workout.stopBtn">⏹ 終了</button>
+                  <button id="btnSkipActive" class="btn-subaction-small"
+                    data-i18n-title="workout.skipStepBtnTitle">⏭</button>
+                  <button id="btnStopActive" class="btn-subaction-small btn-danger" data-i18n="workout.stopBtn">⏹
+                    終了</button>
                 </div>
               </div>
 
               <div id="workoutPreviewEmpty" class="workout-preview-empty">
                 <div class="empty-icon">🏋️</div>
                 <div class="empty-title" data-i18n="workout.selectPromptTitle">ワークアウトを選択してください</div>
-                <div class="empty-desc" data-i18n="workout.selectPromptDesc">左のライブラリから走りたいワークアウトを選択するか、ZWO/MRCファイルを画面にドラッグ＆ドロップしてください。</div>
+                <div class="empty-desc" data-i18n="workout.selectPromptDesc">
+                  左のライブラリから走りたいワークアウトを選択するか、ZWO/MRCファイルを画面にドラッグ＆ドロップしてください。</div>
               </div>
 
               <div id="workoutPreviewContent" class="workout-preview-content hidden">
@@ -352,7 +367,8 @@
                     </div>
                   </div>
                   <div class="prev-action-box">
-                    <button id="btnStartWorkout" class="btn-start-workout" data-i18n="workout.startBtn">▶ このワークアウトを開始</button>
+                    <button id="btnStartWorkout" class="btn-start-workout" data-i18n="workout.startBtn">▶
+                      このワークアウトを開始</button>
                   </div>
                 </div>
 
@@ -411,9 +427,12 @@
               <div class="history-sidebar-header">
                 <span class="history-title" data-i18n="history.sidebarTitle">📜 走行ログ一覧</span>
                 <div class="history-actions">
-                  <button id="btnSwitchToCalendar" class="btn-subaction-small" data-i18n="history.viewCalendarBtn" data-i18n-title="history.viewCalendarBtnTitle" title="走行ログをカレンダー形式で表示">📅 カレンダー</button>
-                  <button id="btnRefreshHistory" class="btn-subaction-small" data-i18n="history.refreshBtn" data-i18n-title="history.refreshBtnTitle" title="履歴を再読込">🔄 更新</button>
-                  <button id="btnOpenActivitiesDir" class="btn-subaction-small" data-i18n="history.openFolderBtn" data-i18n-title="history.openFolderBtnTitle" title="ログ保存フォルダを開く">📂 フォルダ</button>
+                  <button id="btnSwitchToCalendar" class="btn-subaction-small" data-i18n="history.viewCalendarBtn"
+                    data-i18n-title="history.viewCalendarBtnTitle" title="走行ログをカレンダー形式で表示">📅 カレンダー</button>
+                  <button id="btnRefreshHistory" class="btn-subaction-small" data-i18n="history.refreshBtn"
+                    data-i18n-title="history.refreshBtnTitle" title="履歴を再読込">🔄 更新</button>
+                  <button id="btnOpenActivitiesDir" class="btn-subaction-small" data-i18n="history.openFolderBtn"
+                    data-i18n-title="history.openFolderBtnTitle" title="ログ保存フォルダを開く">📂 フォルダ</button>
                 </div>
               </div>
               <div id="historyListContainer" class="history-list">
@@ -436,8 +455,10 @@
                     <span id="histSessionIdBadge" class="hist-badge">ID: 20260928_210530</span>
                   </div>
                   <div class="history-header-actions">
-                    <button id="btnOpenSelectedGpx" class="btn-action-small" data-i18n="history.openGpxBtn">📤 GPXを開く</button>
-                    <button id="btnDeleteSelectedSession" class="btn-action-small btn-danger" data-i18n="history.deleteBtn">🗑 削除</button>
+                    <button id="btnOpenSelectedGpx" class="btn-action-small" data-i18n="history.openGpxBtn">📤
+                      GPXを開く</button>
+                    <button id="btnDeleteSelectedSession" class="btn-action-small btn-danger"
+                      data-i18n="history.deleteBtn">🗑 削除</button>
                   </div>
                 </div>
 
@@ -489,6 +510,16 @@
                   <div class="hr-zone-dist-legend" id="histHrZoneDistLegend"></div>
                 </div>
 
+                <!-- パワーゾーン分布セクション (コーガン方式 7ゾーン) -->
+                <div id="histPowerZoneSection" class="history-power-zone-section hidden">
+                  <div class="history-section-title">
+                    <span data-i18n="history.powerZoneSectionTitle">⚡ パワーゾーン分布 (Power Zone Distribution)</span>
+                    <span id="histPowerZoneSummary" class="hist-power-zone-summary"></span>
+                  </div>
+                  <div class="power-zone-dist-bar" id="histPowerZoneDistBar"></div>
+                  <div class="power-zone-dist-legend" id="histPowerZoneDistLegend"></div>
+                </div>
+
                 <!-- 過去ルート地図プレビュー & プロファイルグラフ (上下分割) -->
                 <div class="history-views">
                   <div class="history-map-wrapper">
@@ -496,7 +527,8 @@
                       <span data-i18n="history.mapSectionTitle">🗺 走行ルート軌跡 (Forza Horizon 6 マップ)</span>
                       <div class="history-map-tools">
                         <button id="btnFollowHistoryPoint" class="btn-subaction-small active">📍 自動追従: ON</button>
-                        <button id="btnFitHistoryRoute" class="btn-subaction-small" data-i18n="history.fitRouteBtn" data-i18n-title="history.fitRouteBtnTitle" title="ルート全体を表示領域にフィット">🔍 全体表示</button>
+                        <button id="btnFitHistoryRoute" class="btn-subaction-small" data-i18n="history.fitRouteBtn"
+                          data-i18n-title="history.fitRouteBtnTitle" title="ルート全体を表示領域にフィット">🔍 全体表示</button>
                       </div>
                     </div>
                     <div id="historyMapView" class="history-map-container"></div>
@@ -506,8 +538,12 @@
                       <span data-i18n="history.chartSectionTitle">📈 走行プロファイル推移 (高度 / 速度 / 目標 / パワー)</span>
                       <div class="history-chart-tools">
                         <div class="chart-axis-toggle-group">
-                          <button id="btnHistAxisDist" class="btn-subaction-small active" data-axis="distance" data-i18n="history.axisDistance" data-i18n-title="history.axisDistanceTitle" title="横軸を走行距離で表示">📏 距離</button>
-                          <button id="btnHistAxisTime" class="btn-subaction-small" data-axis="time" data-i18n="history.axisTime" data-i18n-title="history.axisTimeTitle" title="横軸を経過時間で表示">⏱ 時間</button>
+                          <button id="btnHistAxisDist" class="btn-subaction-small active" data-axis="distance"
+                            data-i18n="history.axisDistance" data-i18n-title="history.axisDistanceTitle"
+                            title="横軸を走行距離で表示">📏 距離</button>
+                          <button id="btnHistAxisTime" class="btn-subaction-small" data-axis="time"
+                            data-i18n="history.axisTime" data-i18n-title="history.axisTimeTitle" title="横軸を経過時間で表示">⏱
+                            時間</button>
                         </div>
                       </div>
                     </div>
@@ -527,9 +563,11 @@
             <!-- 上部ツールバー: ナビゲーション & 月間サマリー -->
             <div class="calendar-toolbar">
               <div class="cal-nav-group">
-                <button id="btnCalPrevMonth" class="cal-nav-btn" data-i18n-title="calendar.prevMonth" title="前月">◀</button>
+                <button id="btnCalPrevMonth" class="cal-nav-btn" data-i18n-title="calendar.prevMonth"
+                  title="前月">◀</button>
                 <button id="btnCalToday" class="cal-nav-btn cal-today-btn" data-i18n="calendar.today">今月</button>
-                <button id="btnCalNextMonth" class="cal-nav-btn" data-i18n-title="calendar.nextMonth" title="翌月">▶</button>
+                <button id="btnCalNextMonth" class="cal-nav-btn" data-i18n-title="calendar.nextMonth"
+                  title="翌月">▶</button>
                 <span id="calCurrentMonthTitle" class="cal-month-title">2026年 10月</span>
               </div>
               <div class="cal-monthly-summary">
@@ -558,9 +596,13 @@
                   <span id="calSumCalories" class="cal-sum-val text-rose">0 kcal</span>
                 </div>
                 <div class="cal-toolbar-actions">
-                  <button id="btnSwitchToHistoryList" class="btn-subaction-small" data-i18n="history.sidebarTitle" title="走行ログ一覧リストを開く">📜 走行ログ一覧</button>
-                  <button id="btnRefreshCalendar" class="btn-subaction-small" data-i18n="calendar.refreshBtn" data-i18n-title="calendar.refreshBtnTitle" title="更新">🔄 更新</button>
-                  <button id="btnOpenCalendarActivitiesDir" class="btn-subaction-small" data-i18n="history.openFolderBtn" data-i18n-title="history.openFolderBtnTitle" title="フォルダ">📂 フォルダ</button>
+                  <button id="btnSwitchToHistoryList" class="btn-subaction-small" data-i18n="history.sidebarTitle"
+                    title="走行ログ一覧リストを開く">📜 走行ログ一覧</button>
+                  <button id="btnRefreshCalendar" class="btn-subaction-small" data-i18n="calendar.refreshBtn"
+                    data-i18n-title="calendar.refreshBtnTitle" title="更新">🔄 更新</button>
+                  <button id="btnOpenCalendarActivitiesDir" class="btn-subaction-small"
+                    data-i18n="history.openFolderBtn" data-i18n-title="history.openFolderBtnTitle" title="フォルダ">📂
+                    フォルダ</button>
                 </div>
               </div>
             </div>
@@ -673,7 +715,8 @@
           <div class="settings-section">
             <div class="section-title">
               <span data-i18n="settings.sectionTrainer">🚴 スマートローラー (負荷制御 / トレーナー)</span>
-              <button id="btnScanBle" class="btn-small btn-primary" data-i18n="settings.scanTrainerBtn">🔍 デバイスを検索</button>
+              <button id="btnScanBle" class="btn-small btn-primary" data-i18n="settings.scanTrainerBtn">🔍
+                デバイスを検索</button>
             </div>
 
             <div class="current-device-row">
@@ -689,11 +732,13 @@
 
             <!-- 見つかったデバイス一覧 -->
             <div id="bleDeviceList" class="device-list-container">
-              <div class="device-list-empty" data-i18n="settings.emptyTrainer">「デバイスを検索」ボタンを押して、スマートローラーをスキャンしてください。</div>
+              <div class="device-list-empty" data-i18n="settings.emptyTrainer">「デバイスを検索」ボタンを押して、スマートローラーをスキャンしてください。
+              </div>
             </div>
 
             <div class="connect-action-row">
-              <button id="btnConnectBle" class="btn-action btn-connect" disabled data-i18n="settings.connectTrainerBtn">選択したデバイスに接続</button>
+              <button id="btnConnectBle" class="btn-action btn-connect" disabled
+                data-i18n="settings.connectTrainerBtn">選択したデバイスに接続</button>
               <span id="bleConnectStatus" class="connect-status-text"></span>
             </div>
           </div>
@@ -702,15 +747,18 @@
           <div class="settings-section">
             <div class="section-title">
               <span data-i18n="settings.sectionCadence">⚡ ケイデンス / パワーメーター</span>
-              <button id="btnScanCad" class="btn-small btn-primary" data-i18n="settings.scanCadenceBtn">🔍 センサーを検索</button>
+              <button id="btnScanCad" class="btn-small btn-primary" data-i18n="settings.scanCadenceBtn">🔍
+                センサーを検索</button>
             </div>
 
             <div class="current-device-row">
               <span class="device-label" data-i18n="settings.currentConfigured">現在設定中:</span>
               <span id="currentCadDeviceText" class="device-name">None</span>
-              <button id="btnDisconnectCad" class="btn-small btn-secondary hidden" style="margin-left: auto;" data-i18n="settings.disconnectBtn">切断</button>
+              <button id="btnDisconnectCad" class="btn-small btn-secondary hidden" style="margin-left: auto;"
+                data-i18n="settings.disconnectBtn">切断</button>
             </div>
-            <div class="device-hint-note" style="margin-top: 4px; margin-bottom: 8px; color: var(--accent-cyan);" data-i18n="settings.cadenceBuiltInNote">
+            <div class="device-hint-note" style="margin-top: 4px; margin-bottom: 8px; color: var(--accent-cyan);"
+              data-i18n="settings.cadenceBuiltInNote">
               💡 Wattbikeやスマートローラーは本体から直接ケイデンスを受信しています。別個の外付けセンサー（クランク取付型等）を使用する場合のみ、ここで個別に接続してください。
             </div>
 
@@ -726,14 +774,17 @@
             </div>
 
             <div class="connect-action-row">
-              <button id="btnConnectCad" class="btn-action btn-connect" disabled data-i18n="settings.connectCadenceBtn">選択したセンサーに接続</button>
+              <button id="btnConnectCad" class="btn-action btn-connect" disabled
+                data-i18n="settings.connectCadenceBtn">選択したセンサーに接続</button>
               <span id="cadConnectStatus" class="connect-status-text"></span>
             </div>
-            <div class="device-hint-note" data-i18n="settings.cadenceWakeHint">💡 クランクを数回転回してパワーメーターを起動(スリープ解除)してから接続してください</div>
+            <div class="device-hint-note" data-i18n="settings.cadenceWakeHint">💡
+              クランクを数回転回してパワーメーターを起動(スリープ解除)してから接続してください</div>
 
             <div class="form-group"
               style="margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 8px;">
-              <label data-i18n="settings.preferPowerMeterLabel" data-i18n-title="settings.preferPowerMeterTitle" title="パワー値もスマートトレーナーではなくパワーメーターの正確な数値を優先して使用します">パワー値もこのパワーメーターを優先</label>
+              <label data-i18n="settings.preferPowerMeterLabel" data-i18n-title="settings.preferPowerMeterTitle"
+                title="パワー値もスマートトレーナーではなくパワーメーターの正確な数値を優先して使用します">パワー値もこのパワーメーターを優先</label>
               <label class="toggle-switch">
                 <input type="checkbox" id="settingPreferPowerMeter" checked>
                 <span class="slider"></span>
@@ -751,7 +802,8 @@
             <div class="current-device-row">
               <span class="device-label" data-i18n="settings.currentConfigured">現在設定中:</span>
               <span id="currentHrDeviceText" class="device-name">None</span>
-              <button id="btnDisconnectHr" class="btn-small btn-secondary hidden" style="margin-left: auto;" data-i18n="settings.disconnectBtn">切断</button>
+              <button id="btnDisconnectHr" class="btn-small btn-secondary hidden" style="margin-left: auto;"
+                data-i18n="settings.disconnectBtn">切断</button>
             </div>
 
             <!-- スキャン中表示 -->
@@ -766,7 +818,8 @@
             </div>
 
             <div class="connect-action-row">
-              <button id="btnConnectHr" class="btn-action btn-connect" disabled data-i18n="settings.connectHrBtn">選択した心拍計に接続</button>
+              <button id="btnConnectHr" class="btn-action btn-connect" disabled
+                data-i18n="settings.connectHrBtn">選択した心拍計に接続</button>
               <span id="hrConnectStatus" class="connect-status-text"></span>
             </div>
           </div>
@@ -786,9 +839,11 @@
                 <div class="scale-presets diff-presets">
                   <button type="button" class="btn-preset btn-diff-preset" data-diff="0">0%</button>
                   <button type="button" class="btn-preset btn-diff-preset" data-diff="25">25%</button>
-                  <button type="button" class="btn-preset btn-diff-preset active" data-diff="50" data-i18n="settings.diffPresetStandard">50% (標準)</button>
+                  <button type="button" class="btn-preset btn-diff-preset active" data-diff="50"
+                    data-i18n="settings.diffPresetStandard">50% (標準)</button>
                   <button type="button" class="btn-preset btn-diff-preset" data-diff="75">75%</button>
-                  <button type="button" class="btn-preset btn-diff-preset" data-diff="100" data-i18n="settings.diffPresetRealistic">100% (実勾配)</button>
+                  <button type="button" class="btn-preset btn-diff-preset" data-diff="100"
+                    data-i18n="settings.diffPresetRealistic">100% (実勾配)</button>
                 </div>
               </div>
             </div>
@@ -838,7 +893,8 @@
               </label>
             </div>
             <div class="form-group">
-              <label data-i18n="settings.cyclingOnlyMetrics" data-i18n-title="settings.cyclingOnlyMetricsHint" title="ONの場合、パワー・ケイデンス・心拍数のいずれかが記録された自転車走行分のみを消費カロリー・TSS計算の対象とし、コントローラー操作のみの通常ゲーム走行分を除外します">消費カロリー・TSS計算を自転車走行分のみに限定</label>
+              <label data-i18n="settings.cyclingOnlyMetrics" data-i18n-title="settings.cyclingOnlyMetricsHint"
+                title="ONの場合、パワー・ケイデンス・心拍数のいずれかが記録された自転車走行分のみを消費カロリー・TSS計算の対象とし、コントローラー操作のみの通常ゲーム走行分を除外します">消費カロリー・TSS計算を自転車走行分のみに限定</label>
               <label class="toggle-switch">
                 <input type="checkbox" id="settingCyclingOnlyMetrics" checked>
                 <span class="slider"></span>
@@ -859,7 +915,9 @@
               </label>
             </div>
             <div class="form-group">
-              <label data-i18n="settings.workoutTargetPowerThrottle" data-i18n-title="settings.workoutTargetPowerThrottleHint" title="ワークアウト中はFTPではなく現在の指定目標ワット数を100%としてアクセル開度を算出します">ワークアウト時は目標パワー基準でアクセル計算</label>
+              <label data-i18n="settings.workoutTargetPowerThrottle"
+                data-i18n-title="settings.workoutTargetPowerThrottleHint"
+                title="ワークアウト中はFTPではなく現在の指定目標ワット数を100%としてアクセル開度を算出します">ワークアウト時は目標パワー基準でアクセル計算</label>
               <label class="toggle-switch">
                 <input type="checkbox" id="settingWorkoutTargetPowerThrottle">
                 <span class="slider"></span>
@@ -901,10 +959,14 @@
               </label>
             </div>
             <div class="sound-test-row">
-              <button type="button" id="btnTestWorkSound" class="btn-subaction" data-i18n="settings.testWorkBtn">🔊 Work開始音</button>
-              <button type="button" id="btnTestRestSound" class="btn-subaction" data-i18n="settings.testRestBtn">🔊 Rest回復音</button>
-              <button type="button" id="btnTestCountdownSound" class="btn-subaction" data-i18n="settings.testCountdownBtn">🔊 カウントダウン</button>
-              <button type="button" id="btnTestTts" class="btn-subaction" data-i18n="settings.testTtsBtn">🗣️ 音声テスト</button>
+              <button type="button" id="btnTestWorkSound" class="btn-subaction" data-i18n="settings.testWorkBtn">🔊
+                Work開始音</button>
+              <button type="button" id="btnTestRestSound" class="btn-subaction" data-i18n="settings.testRestBtn">🔊
+                Rest回復音</button>
+              <button type="button" id="btnTestCountdownSound" class="btn-subaction"
+                data-i18n="settings.testCountdownBtn">🔊 カウントダウン</button>
+              <button type="button" id="btnTestTts" class="btn-subaction" data-i18n="settings.testTtsBtn">🗣️
+                音声テスト</button>
             </div>
           </div>
 
@@ -924,8 +986,10 @@
               <label data-i18n="settings.x360cePath">x360ce.exe のファイル位置 (実行ファイルパス)</label>
               <div class="file-input-row">
                 <input type="text" id="settingX360cePath" placeholder="例: C:\Tools\x360ce\x360ce.exe">
-                <button type="button" id="btnBrowseX360ce" class="btn-subaction" data-i18n="settings.browseBtn">参照...</button>
-                <button type="button" id="btnTestLaunchX360ce" class="btn-subaction" data-i18n="settings.testLaunchBtn">起動テスト</button>
+                <button type="button" id="btnBrowseX360ce" class="btn-subaction"
+                  data-i18n="settings.browseBtn">参照...</button>
+                <button type="button" id="btnTestLaunchX360ce" class="btn-subaction"
+                  data-i18n="settings.testLaunchBtn">起動テスト</button>
               </div>
             </div>
             <div id="x360ceStatusText" class="connect-status-text" style="margin-top: 4px; min-height: 18px;"></div>
@@ -947,8 +1011,10 @@
               <label data-i18n="settings.forzaPath">Forza Horizon のファイル位置 (実行ファイル/ショートカット/URI)</label>
               <div class="file-input-row">
                 <input type="text" id="settingForzaPath" placeholder="例: ForzaHorizon6.exe または steam://rungameid/...">
-                <button type="button" id="btnBrowseForza" class="btn-subaction" data-i18n="settings.browseBtn">参照...</button>
-                <button type="button" id="btnTestLaunchForza" class="btn-subaction" data-i18n="settings.testLaunchBtn">起動テスト</button>
+                <button type="button" id="btnBrowseForza" class="btn-subaction"
+                  data-i18n="settings.browseBtn">参照...</button>
+                <button type="button" id="btnTestLaunchForza" class="btn-subaction"
+                  data-i18n="settings.testLaunchBtn">起動テスト</button>
               </div>
             </div>
             <div id="forzaStatusText" class="connect-status-text" style="margin-top: 4px; min-height: 18px;"></div>
@@ -967,8 +1033,10 @@
                   <span id="settingMapScaleVal" class="range-val-badge">0.252</span>
                 </div>
                 <div class="scale-presets">
-                  <button type="button" class="btn-preset active" data-scale="0.252" data-i18n="settings.scalePresetOptimal">0.252 (実寸最適)</button>
-                  <button type="button" class="btn-preset" data-scale="0.263" data-i18n="settings.scalePresetStandard">0.263 (標準)</button>
+                  <button type="button" class="btn-preset active" data-scale="0.252"
+                    data-i18n="settings.scalePresetOptimal">0.252 (実寸最適)</button>
+                  <button type="button" class="btn-preset" data-scale="0.263"
+                    data-i18n="settings.scalePresetStandard">0.263 (標準)</button>
                   <button type="button" class="btn-preset" data-scale="0.240">0.240</button>
                   <button type="button" class="btn-preset" data-scale="0.280">0.280</button>
                   <button type="button" class="btn-preset" data-scale="0.300">0.300</button>
@@ -983,7 +1051,8 @@
               </label>
             </div>
             <div class="form-group">
-              <button id="btnResetMapOrigin" class="btn-subaction" data-i18n="settings.resetOriginBtn">原点を初期位置 (4096, 4096) にリセット</button>
+              <button id="btnResetMapOrigin" class="btn-subaction" data-i18n="settings.resetOriginBtn">原点を初期位置 (4096,
+                4096) にリセット</button>
             </div>
           </div>
         </div>

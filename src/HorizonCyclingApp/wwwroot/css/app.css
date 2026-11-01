@@ -2176,6 +2176,128 @@ body.dark-theme {
   flex-shrink: 0;
 }
 
+/* History Power Zone Distribution (Coggan 7 Zones) */
+.history-power-zone-section {
+  background: var(--bg-card);
+  border: 1px solid var(--bg-card-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.hist-power-zone-summary {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+.power-zone-dist-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.power-zone-dist-bar-seg {
+  height: 100%;
+  transition: width 0.3s ease;
+  position: relative;
+  min-width: 0;
+}
+
+.power-zone-dist-bar-seg.pzone-1 {
+  background: #64748b;
+}
+
+.power-zone-dist-bar-seg.pzone-2 {
+  background: #3b82f6;
+}
+
+.power-zone-dist-bar-seg.pzone-3 {
+  background: #10b981;
+}
+
+.power-zone-dist-bar-seg.pzone-4 {
+  background: #eab308;
+}
+
+.power-zone-dist-bar-seg.pzone-5 {
+  background: #f97316;
+}
+
+.power-zone-dist-bar-seg.pzone-6 {
+  background: #ef4444;
+}
+
+.power-zone-dist-bar-seg.pzone-7 {
+  background: #a855f7;
+}
+
+.power-zone-dist-legend {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1400px) {
+  .power-zone-dist-legend {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .power-zone-dist-legend {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.power-zone-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.power-zone-dot.pzone-1 {
+  background: #64748b;
+}
+
+.power-zone-dot.pzone-2 {
+  background: #3b82f6;
+}
+
+.power-zone-dot.pzone-3 {
+  background: #10b981;
+}
+
+.power-zone-dot.pzone-4 {
+  background: #eab308;
+}
+
+.power-zone-dot.pzone-5 {
+  background: #f97316;
+}
+
+.power-zone-dot.pzone-6 {
+  background: #ef4444;
+}
+
+.power-zone-dot.pzone-7 {
+  background: #a855f7;
+}
+
 /* ==========================================================================
    WORKOUT TAB STYLES (ZWO / MRC Library & ERG Mode)
    ========================================================================== */
