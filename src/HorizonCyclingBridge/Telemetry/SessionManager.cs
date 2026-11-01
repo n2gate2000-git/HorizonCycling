@@ -56,6 +56,16 @@ namespace HorizonCyclingBridge.Telemetry
         public double Ftp { get; set; } = 200.0;
         public double IntensityFactor { get; set; } = 0.0;
         public double Tss { get; set; } = 0.0;
+        public double CyclingAvgPowerWatts { get; set; }
+        public double CyclingNormalizedPowerWatts { get; set; }
+        public double CyclingIntensityFactor { get; set; }
+        public double CyclingTss { get; set; }
+        public double CyclingCaloriesKcal { get; set; }
+        public double LegacyAvgPowerWatts { get; set; }
+        public double LegacyNormalizedPowerWatts { get; set; }
+        public double LegacyIntensityFactor { get; set; }
+        public double LegacyTss { get; set; }
+        public double LegacyCaloriesKcal { get; set; }
         public string SavedFilePath { get; set; } = "";
         public string SavedJsonPath { get; set; } = "";
     }
@@ -399,19 +409,14 @@ namespace HorizonCyclingBridge.Telemetry
                 }
 
                 _isCurrentlyMoving = isMoving;
-                if (deltaSeconds > 0 && deltaSeconds < 2.0)
+                if (isMoving && deltaSeconds > 0 && deltaSeconds < 2.0)
                 {
-                    bool isCycling = IsCyclingActive(powerWatts, cadenceRpm, heartRateBpm);
+                    _movingSeconds += deltaSeconds;
+                    _accumulatedLegacyCaloriesKcal += CalculateStepCaloriesKcal(
+                        deltaSeconds, powerWatts, cadenceRpm, heartRateBpm, speedKmh, riderWeightKg,
+                        cyclingOnlyMetrics: false, maxHeartRate, restingHeartRate);
 
-                    if (isMoving)
-                    {
-                        _movingSeconds += deltaSeconds;
-                        _accumulatedLegacyCaloriesKcal += CalculateStepCaloriesKcal(
-                            deltaSeconds, powerWatts, cadenceRpm, heartRateBpm, speedKmh, riderWeightKg,
-                            cyclingOnlyMetrics: false, maxHeartRate, restingHeartRate);
-                    }
-
-                    if (isCycling && (isMoving || isCycling))
+                    if (IsCyclingActive(powerWatts, cadenceRpm, heartRateBpm))
                     {
                         _cyclingSeconds += deltaSeconds;
                         _accumulatedCyclingCaloriesKcal += CalculateStepCaloriesKcal(
@@ -680,76 +685,89 @@ namespace HorizonCyclingBridge.Telemetry
                     }
                     summary.CyclingDuration = TimeSpan.FromSeconds(effectiveCyclingSeconds);
 
-                    if (useCyclingOnly)
+                    // 自転車走行分のみのメトリクス算出 (リアルタイム表示と完全に一致させるため NP は小数第1位丸めで IF/TSS を計算)
+                    double cyclingAvgPowerRaw = cyclingPointCount > 0 ? (sumPowerCycling / cyclingPointCount) : 0.0;
+                    summary.CyclingAvgPowerWatts = Math.Round(cyclingAvgPowerRaw, 1);
+                    double cyclingNpExact = rollingCountCycling > 0
+                        ? Math.Round(Math.Pow(sumFourthPowerCycling / rollingCountCycling, 0.25), 1)
+                        : summary.CyclingAvgPowerWatts;
+                    summary.CyclingNormalizedPowerWatts = Math.Round(cyclingNpExact, 0);
+
+                    double hrTssToAdd = _accumulatedHrTss > 0.0 ? _accumulatedHrTss : pointsHrTss;
+                    if (cyclingNpExact > 0 && summary.Ftp > 0)
                     {
-                        summary.AvgPowerWatts = cyclingPointCount > 0 ? (sumPowerCycling / cyclingPointCount) : 0.0;
-                        if (rollingCountCycling > 0)
+                        summary.CyclingIntensityFactor = Math.Round(cyclingNpExact / summary.Ftp, 2);
+                        if (effectiveCyclingSeconds > 0)
                         {
-                            summary.NormalizedPowerWatts = Math.Round(Math.Pow(sumFourthPowerCycling / rollingCountCycling, 0.25));
+                            double powerTss = (effectiveCyclingSeconds * Math.Pow(cyclingNpExact, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0;
+                            summary.CyclingTss = Math.Round(powerTss + hrTssToAdd, 1);
                         }
                         else
                         {
-                            summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
-                        }
-
-                        double hrTssToAdd = _accumulatedHrTss > 0.0 ? _accumulatedHrTss : pointsHrTss;
-                        if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
-                        {
-                            summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
-                            if (effectiveCyclingSeconds > 0)
-                            {
-                                double powerTss = (effectiveCyclingSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0;
-                                summary.Tss = Math.Round(powerTss + hrTssToAdd, 1);
-                            }
-                        }
-                        else if (hrTssToAdd > 0.0)
-                        {
-                            summary.Tss = Math.Round(hrTssToAdd, 1);
-                        }
-
-                        if (_accumulatedCyclingCaloriesKcal > 0.0)
-                        {
-                            summary.CaloriesKcal = Math.Round(_accumulatedCyclingCaloriesKcal, 0);
-                        }
-                        else if (cyclingPointCount > 0)
-                        {
-                            summary.CaloriesKcal = Math.Round(pointsCyclingCalories, 0);
-                        }
-                        else
-                        {
-                            summary.CaloriesKcal = 0.0;
+                            summary.CyclingTss = Math.Round(hrTssToAdd, 1);
                         }
                     }
                     else
                     {
-                        summary.AvgPowerWatts = sumPowerAll / _trackPoints.Count;
-                        if (rollingCountAll > 0)
-                        {
-                            summary.NormalizedPowerWatts = Math.Round(Math.Pow(sumFourthPowerAll / rollingCountAll, 0.25));
-                        }
-                        else
-                        {
-                            summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
-                        }
+                        summary.CyclingIntensityFactor = 0.0;
+                        summary.CyclingTss = hrTssToAdd > 0.0 ? Math.Round(hrTssToAdd, 1) : 0.0;
+                    }
 
-                        if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
-                        {
-                            summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
-                            if (summary.MovingDuration.TotalSeconds > 0)
-                            {
-                                summary.Tss = Math.Round((summary.MovingDuration.TotalSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0, 1);
-                            }
-                        }
+                    if (_accumulatedCyclingCaloriesKcal > 0.0)
+                    {
+                        summary.CyclingCaloriesKcal = Math.Round(Math.Round(_accumulatedCyclingCaloriesKcal, 1), 0);
+                    }
+                    else if (cyclingPointCount > 0)
+                    {
+                        summary.CyclingCaloriesKcal = Math.Round(pointsCyclingCalories, 0);
+                    }
+                    else
+                    {
+                        summary.CyclingCaloriesKcal = 0.0;
+                    }
 
-                        if (_accumulatedLegacyCaloriesKcal > 0)
+                    // 従来方式（全移動時間）のメトリクス算出
+                    double legacyAvgPowerRaw = sumPowerAll / _trackPoints.Count;
+                    summary.LegacyAvgPowerWatts = Math.Round(legacyAvgPowerRaw, 1);
+                    double legacyNpExact = rollingCountAll > 0
+                        ? Math.Round(Math.Pow(sumFourthPowerAll / rollingCountAll, 0.25), 1)
+                        : summary.LegacyAvgPowerWatts;
+                    summary.LegacyNormalizedPowerWatts = Math.Round(legacyNpExact, 0);
+
+                    if (legacyNpExact > 0 && summary.Ftp > 0)
+                    {
+                        summary.LegacyIntensityFactor = Math.Round(legacyNpExact / summary.Ftp, 2);
+                        if (summary.MovingDuration.TotalSeconds > 0)
                         {
-                            summary.CaloriesKcal = Math.Round(_accumulatedLegacyCaloriesKcal, 0);
+                            summary.LegacyTss = Math.Round((summary.MovingDuration.TotalSeconds * Math.Pow(legacyNpExact, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0, 1);
                         }
-                        else
-                        {
-                            double workKj = (summary.AvgPowerWatts * summary.MovingDuration.TotalSeconds) / 1000.0;
-                            summary.CaloriesKcal = Math.Round(workKj * 1.0 + (safeWeight * summary.MovingDuration.TotalHours), 0);
-                        }
+                    }
+
+                    if (_accumulatedLegacyCaloriesKcal > 0.0)
+                    {
+                        summary.LegacyCaloriesKcal = Math.Round(Math.Round(_accumulatedLegacyCaloriesKcal, 1), 0);
+                    }
+                    else
+                    {
+                        double workKj = (legacyAvgPowerRaw * summary.MovingDuration.TotalSeconds) / 1000.0;
+                        summary.LegacyCaloriesKcal = Math.Round(workKj * 1.0 + (safeWeight * summary.MovingDuration.TotalHours), 0);
+                    }
+
+                    if (useCyclingOnly)
+                    {
+                        summary.AvgPowerWatts = summary.CyclingAvgPowerWatts;
+                        summary.NormalizedPowerWatts = summary.CyclingNormalizedPowerWatts;
+                        summary.IntensityFactor = summary.CyclingIntensityFactor;
+                        summary.Tss = summary.CyclingTss;
+                        summary.CaloriesKcal = summary.CyclingCaloriesKcal;
+                    }
+                    else
+                    {
+                        summary.AvgPowerWatts = summary.LegacyAvgPowerWatts;
+                        summary.NormalizedPowerWatts = summary.LegacyNormalizedPowerWatts;
+                        summary.IntensityFactor = summary.LegacyIntensityFactor;
+                        summary.Tss = summary.LegacyTss;
+                        summary.CaloriesKcal = summary.LegacyCaloriesKcal;
                     }
 
                     Directory.CreateDirectory(outputDirectory);
@@ -880,7 +898,17 @@ namespace HorizonCyclingBridge.Telemetry
                     avgCadence = Math.Round(summary.AvgCadence, 0),
                     avgHeartRate = Math.Round(summary.AvgHeartRate, 0),
                     maxHeartRate = Math.Round(summary.MaxHeartRate, 0),
-                    caloriesKcal = Math.Round(summary.CaloriesKcal, 0)
+                    caloriesKcal = Math.Round(summary.CaloriesKcal, 0),
+                    cyclingAvgPowerWatts = Math.Round(summary.CyclingAvgPowerWatts, 1),
+                    cyclingNormalizedPowerWatts = Math.Round(summary.CyclingNormalizedPowerWatts, 0),
+                    cyclingIntensityFactor = Math.Round(summary.CyclingIntensityFactor, 2),
+                    cyclingTss = Math.Round(summary.CyclingTss, 1),
+                    cyclingCaloriesKcal = Math.Round(summary.CyclingCaloriesKcal, 0),
+                    legacyAvgPowerWatts = Math.Round(summary.LegacyAvgPowerWatts, 1),
+                    legacyNormalizedPowerWatts = Math.Round(summary.LegacyNormalizedPowerWatts, 0),
+                    legacyIntensityFactor = Math.Round(summary.LegacyIntensityFactor, 2),
+                    legacyTss = Math.Round(summary.LegacyTss, 1),
+                    legacyCaloriesKcal = Math.Round(summary.LegacyCaloriesKcal, 0)
                 },
                 points = points
             };

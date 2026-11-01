@@ -72,10 +72,18 @@ namespace HorizonCyclingBridge.Telemetry
                     if (root.TryGetProperty("startTime", out var st)) item.StartTime = st.GetString() ?? "";
                     if (root.TryGetProperty("endTime", out var et)) item.EndTime = et.GetString() ?? "";
 
+                    bool hasCyclingSummary = false;
+                    bool hasLegacySummary = false;
+                    bool hasCyclingDuration = false;
+
                     if (root.TryGetProperty("summary", out var sum))
                     {
                         if (sum.TryGetProperty("movingDurationSec", out var md)) item.MovingDurationSec = md.GetDouble();
-                        if (sum.TryGetProperty("cyclingDurationSec", out var cd)) item.CyclingDurationSec = cd.GetDouble();
+                        if (sum.TryGetProperty("cyclingDurationSec", out var cd))
+                        {
+                            item.CyclingDurationSec = cd.GetDouble();
+                            hasCyclingDuration = true;
+                        }
                         if (sum.TryGetProperty("totalDurationSec", out var td)) item.TotalDurationSec = td.GetDouble();
                         if (sum.TryGetProperty("distanceKm", out var d)) item.DistanceKm = d.GetDouble();
                         if (sum.TryGetProperty("elevationGainM", out var eg)) item.ElevationGainM = eg.GetDouble();
@@ -92,8 +100,36 @@ namespace HorizonCyclingBridge.Telemetry
                         if (sum.TryGetProperty("maxHeartRate", out var mhr)) item.MaxHeartRate = mhr.GetDouble();
                         if (sum.TryGetProperty("caloriesKcal", out var cal)) item.CaloriesKcal = cal.GetDouble();
 
+                        if (sum.TryGetProperty("cyclingCaloriesKcal", out var cycCal) &&
+                            sum.TryGetProperty("cyclingTss", out var cycTss))
+                        {
+                            hasCyclingSummary = true;
+                            if (cyclingOnlyMetrics == true)
+                            {
+                                if (sum.TryGetProperty("cyclingAvgPowerWatts", out var cpwr)) item.AvgPowerWatts = cpwr.GetDouble();
+                                if (sum.TryGetProperty("cyclingNormalizedPowerWatts", out var cnp)) item.NormalizedPowerWatts = cnp.GetDouble();
+                                if (sum.TryGetProperty("cyclingIntensityFactor", out var cif)) item.IntensityFactor = cif.GetDouble();
+                                item.Tss = cycTss.GetDouble();
+                                item.CaloriesKcal = cycCal.GetDouble();
+                            }
+                        }
+
+                        if (sum.TryGetProperty("legacyCaloriesKcal", out var legCal) &&
+                            sum.TryGetProperty("legacyTss", out var legTss))
+                        {
+                            hasLegacySummary = true;
+                            if (cyclingOnlyMetrics == false)
+                            {
+                                if (sum.TryGetProperty("legacyAvgPowerWatts", out var lpwr)) item.AvgPowerWatts = lpwr.GetDouble();
+                                if (sum.TryGetProperty("legacyNormalizedPowerWatts", out var lnp)) item.NormalizedPowerWatts = lnp.GetDouble();
+                                if (sum.TryGetProperty("legacyIntensityFactor", out var lif)) item.IntensityFactor = lif.GetDouble();
+                                item.Tss = legTss.GetDouble();
+                                item.CaloriesKcal = legCal.GetDouble();
+                            }
+                        }
+
                         // 過去のログ（tssが未保存）への自動フォールバック計算
-                        if (item.Tss == 0 && item.MovingDurationSec > 0)
+                        if (!hasCyclingDuration && item.Tss == 0 && item.MovingDurationSec > 0)
                         {
                             double normPower = item.NormalizedPowerWatts > 0 ? item.NormalizedPowerWatts : item.AvgPowerWatts;
                             double ftp = item.Ftp > 0 ? item.Ftp : (defaultFtp > 0 ? defaultFtp : 200.0);
@@ -105,8 +141,22 @@ namespace HorizonCyclingBridge.Telemetry
                         }
                     }
 
-                    // cyclingOnlyMetrics が明示指定されており、points 配列が存在する場合はトラックポイントから再計算
-                    if (cyclingOnlyMetrics.HasValue &&
+                    // summary に該当モードの保存値が存在しない場合のみ points 配列から再計算を実行
+                    // （保存値が存在する場合は走行プロファイルのリアルタイム積算値と100%一致させるため summary を優先）
+                    bool needsPointRecalc = false;
+                    if (cyclingOnlyMetrics.HasValue)
+                    {
+                        if (cyclingOnlyMetrics.Value)
+                        {
+                            needsPointRecalc = !hasCyclingSummary && !hasCyclingDuration;
+                        }
+                        else
+                        {
+                            needsPointRecalc = !hasLegacySummary && hasCyclingDuration;
+                        }
+                    }
+
+                    if (needsPointRecalc &&
                         root.TryGetProperty("points", out var pts) &&
                         pts.ValueKind == JsonValueKind.Array &&
                         pts.GetArrayLength() > 0)
@@ -114,7 +164,7 @@ namespace HorizonCyclingBridge.Telemetry
                         RecalculateMetricsFromPoints(
                             item,
                             pts,
-                            cyclingOnlyMetrics.Value,
+                            cyclingOnlyMetrics!.Value,
                             riderWeightKg,
                             defaultFtp,
                             maxHeartRate,
@@ -185,7 +235,7 @@ namespace HorizonCyclingBridge.Telemetry
             }
 
             double dtScale = 1.0;
-            if (totalRawDt > 0.0 && item.MovingDurationSec > totalRawDt * 1.2)
+            if (totalRawDt > 0.0 && item.MovingDurationSec > 0.0)
             {
                 dtScale = item.MovingDurationSec / totalRawDt;
             }
@@ -243,15 +293,16 @@ namespace HorizonCyclingBridge.Telemetry
 
                 item.CyclingDurationSec = Math.Round(cyclingSec, 1);
                 item.AvgPowerWatts = cyclingCount > 0 ? Math.Round(sumPower / cyclingCount, 1) : 0.0;
-                item.NormalizedPowerWatts = rollingCount > 0
-                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 0)
-                    : Math.Round(item.AvgPowerWatts, 0);
+                double npExact = rollingCount > 0
+                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 1)
+                    : item.AvgPowerWatts;
+                item.NormalizedPowerWatts = Math.Round(npExact, 0);
 
-                if (item.NormalizedPowerWatts > 0 && ftp > 0)
+                if (npExact > 0 && ftp > 0)
                 {
-                    item.IntensityFactor = Math.Round(item.NormalizedPowerWatts / ftp, 2);
+                    item.IntensityFactor = Math.Round(npExact / ftp, 2);
                     double powerTss = cyclingSec > 0
-                        ? (cyclingSec * Math.Pow(item.NormalizedPowerWatts, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0
+                        ? (cyclingSec * Math.Pow(npExact, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0
                         : 0.0;
                     item.Tss = Math.Round(powerTss + hrTss, 1);
                 }
@@ -298,14 +349,15 @@ namespace HorizonCyclingBridge.Telemetry
                 }
 
                 item.AvgPowerWatts = Math.Round(sumPower / count, 1);
-                item.NormalizedPowerWatts = rollingCount > 0
-                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 0)
-                    : Math.Round(item.AvgPowerWatts, 0);
+                double npExact = rollingCount > 0
+                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 1)
+                    : item.AvgPowerWatts;
+                item.NormalizedPowerWatts = Math.Round(npExact, 0);
 
-                if (item.NormalizedPowerWatts > 0 && ftp > 0 && movingSec > 0)
+                if (npExact > 0 && ftp > 0 && movingSec > 0)
                 {
-                    item.IntensityFactor = Math.Round(item.NormalizedPowerWatts / ftp, 2);
-                    item.Tss = Math.Round((movingSec * Math.Pow(item.NormalizedPowerWatts, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0, 1);
+                    item.IntensityFactor = Math.Round(npExact / ftp, 2);
+                    item.Tss = Math.Round((movingSec * Math.Pow(npExact, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0, 1);
                 }
                 else
                 {

@@ -1062,7 +1062,7 @@ namespace HorizonCyclingBridge.Core
                     double stepSec = Math.Clamp(idleElapsedSec, 0.1, 2.0);
 
                     // Forza未起動時でもローラーを漕いでいる場合は移動時間とカロリーを積算
-                    if (SessionManager.IsCyclingActive(_currentPower, _currentCadence, _currentHeartRate))
+                    if (_currentPower > 0 || _currentCadence > 0)
                     {
                         _sessionManager.UpdateMovingState(true, stepSec, _currentPower, 0.0, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
                     }

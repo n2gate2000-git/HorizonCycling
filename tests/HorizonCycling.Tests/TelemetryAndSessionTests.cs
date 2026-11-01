@@ -899,5 +899,64 @@ namespace HorizonCycling.Tests
             }
             Assert.True(cadSession.CurrentCaloriesKcal > 5.0, $"Expected Cadence-based calories > 5.0, got {cadSession.CurrentCaloriesKcal}");
         }
+
+        [Fact]
+        public void SessionManager_RealtimeAndHistory_CaloriesAndTss_ShouldMatchExactly()
+        {
+            var session = new SessionManager { CyclingOnlyMetricsEnabled = true };
+            session.Start();
+
+            double ftp = 200.0;
+            double weight = 70.0;
+
+            // 1. 走行中 (120秒間、パワー・心拍・ケイデンス変動あり)
+            for (int i = 0; i < 120; i++)
+            {
+                double power = (i % 4 == 0) ? 0.0 : (165.0 + (i % 35));
+                double hr = 148.0;
+                double cad = power > 0 ? 85.0 : 0.0;
+                // 60Hz (1/60秒 × 60回 = 1秒) で UpdateMovingState を呼び出し、1秒ごとに AddTrackPoint
+                for (int tick = 0; tick < 60; tick++)
+                {
+                    session.UpdateMovingState(true, 1.0 / 60.0, power, 32.0, weight, cad, hr);
+                }
+                session.AddTrackPoint(35.3600 + i * 0.0001, 138.7200 + i * 0.0001, 0, 0, 500.0, 32.0, 32.0, power, cad, hr, 1.0, i * 0.01, isTeleport: true);
+            }
+
+            double calBeforePause = session.CurrentCaloriesKcal;
+            double tssBeforePause = session.GetCurrentTss(ftp);
+
+            // 2. オートポーズ中 (isMoving = false) に心拍計が接続されている(HR=145bpm)場合でもカロリー・TSSが増えないこと
+            for (int i = 0; i < 60; i++)
+            {
+                session.UpdateMovingState(false, 1.0, 0.0, 0.0, weight, 0.0, 145.0);
+            }
+            Assert.Equal(calBeforePause, session.CurrentCaloriesKcal);
+            Assert.Equal(tssBeforePause, session.GetCurrentTss(ftp));
+
+            // 3. 走行プロファイル表示値（リアルタイム値）を取得
+            double profileDisplayCalories = Math.Round(session.CurrentCaloriesKcal, 0);
+            double profileDisplayTss = session.GetCurrentTss(ftp);
+            double profileDisplayIf = session.GetCurrentIntensityFactor(ftp);
+            double profileDisplayNp = Math.Round(session.CurrentNormalizedPowerWatts, 0);
+
+            // 4. 保存して走行履歴を取得し、走行プロファイル表示値と完全一致することを検証
+            string tempDir = Path.Combine(Path.GetTempPath(), "HorizonCyclingMatch_" + Guid.NewGuid().ToString("N"));
+            var summary = session.StopAndExport(tempDir, 1.2, 15.0, weight, ftp, cyclingOnlyMetrics: true);
+
+            Assert.Equal(profileDisplayCalories, summary.CaloriesKcal);
+            Assert.Equal(profileDisplayTss, summary.Tss);
+            Assert.Equal(profileDisplayIf, summary.IntensityFactor);
+            Assert.Equal(profileDisplayNp, summary.NormalizedPowerWatts);
+
+            var historyList = SessionHistoryManager.GetHistoryList(tempDir, cyclingOnlyMetrics: true, riderWeightKg: weight, defaultFtp: ftp);
+            Assert.Single(historyList);
+            Assert.Equal(profileDisplayCalories, historyList[0].CaloriesKcal);
+            Assert.Equal(profileDisplayTss, historyList[0].Tss);
+            Assert.Equal(profileDisplayIf, historyList[0].IntensityFactor);
+            Assert.Equal(profileDisplayNp, historyList[0].NormalizedPowerWatts);
+
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
     }
 }
