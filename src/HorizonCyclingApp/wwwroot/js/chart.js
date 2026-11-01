@@ -31,6 +31,7 @@ class ElevationProfileChart {
     this.restingHeartRate = 60;
 
     this.currentDisplayedPoints = [];
+    this.lastRenderTimeMs = 0;
   }
 
   setHrConfig(maxHr, restingHr) {
@@ -318,7 +319,14 @@ class ElevationProfileChart {
       }
     }
 
-    this.renderChart();
+    const nowMs = performance.now();
+    if (nowMs - this.lastRenderTimeMs >= 200) {
+      const tabEl = document.getElementById('tabElevation');
+      if (!tabEl || tabEl.classList.contains('active') || this.lastRenderTimeMs === 0) {
+        this.lastRenderTimeMs = nowMs;
+        this.renderChart();
+      }
+    }
   }
 
   renderChart() {

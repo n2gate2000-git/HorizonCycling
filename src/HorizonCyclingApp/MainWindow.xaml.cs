@@ -14,6 +14,10 @@ namespace HorizonCyclingApp
         private WorkoutOverlayWindow? _overlayWindow;
         private DateTime _lastUiUpdateTime = DateTime.MinValue;
         private const int UI_UPDATE_INTERVAL_MS = 33; // 約30HzでUIへスナップショット送信
+        private int _lastSentWorkoutRemainingSec = -1;
+        private int _lastSentWorkoutSegmentIndex = -1;
+        private string _lastSentWorkoutState = "";
+        private bool _lastSentWorkoutActive = false;
 
         public MainWindow()
         {
@@ -26,8 +30,11 @@ namespace HorizonCyclingApp
         {
             try
             {
-                // 1. WebView2 ランタイムの初期化
-                await webView.EnsureCoreWebView2Async();
+                // 1. WebView2 ランタイムの初期化 (ゲームがフルスクリーンで最前面にある際もバックグラウンドスロットリングを抑止)
+                var envOptions = new CoreWebView2EnvironmentOptions(
+                    "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required");
+                var env = await CoreWebView2Environment.CreateAsync(null, null, envOptions);
+                await webView.EnsureCoreWebView2Async(env);
 
                 // 2. 仮想ホスト名のフォルダマッピング設定
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -177,35 +184,59 @@ namespace HorizonCyclingApp
         private void BridgeService_OnStateUpdated(BridgeStateSnapshot snapshot)
         {
             DateTime now = DateTime.UtcNow;
-            if ((now - _lastUiUpdateTime).TotalMilliseconds < UI_UPDATE_INTERVAL_MS) return;
+            var w = snapshot.Workout;
+            int remSec = w?.SegmentRemainingSec ?? -1;
+            int segIdx = w?.CurrentSegmentIndex ?? -1;
+            string wState = w?.State ?? "";
+            bool wActive = snapshot.IsWorkoutActive;
+
+            bool isWorkoutTransition = wActive != _lastSentWorkoutActive
+                || remSec != _lastSentWorkoutRemainingSec
+                || segIdx != _lastSentWorkoutSegmentIndex
+                || wState != _lastSentWorkoutState;
+
+            if (!isWorkoutTransition && (now - _lastUiUpdateTime).TotalMilliseconds < UI_UPDATE_INTERVAL_MS)
+            {
+                return;
+            }
+
             _lastUiUpdateTime = now;
+            _lastSentWorkoutActive = wActive;
+            _lastSentWorkoutRemainingSec = remSec;
+            _lastSentWorkoutSegmentIndex = segIdx;
+            _lastSentWorkoutState = wState;
+
+            string json = JsonSerializer.Serialize(new
+            {
+                type = "state",
+                payload = snapshot
+            });
+
+            var priority = isWorkoutTransition
+                ? System.Windows.Threading.DispatcherPriority.Send
+                : System.Windows.Threading.DispatcherPriority.Normal;
 
             Dispatcher.InvokeAsync(() =>
             {
                 try
                 {
-                    // メインGUIへ状態通知
-                    if (webView.CoreWebView2 != null)
-                    {
-                        string json = JsonSerializer.Serialize(new
-                        {
-                            type = "state",
-                            payload = snapshot
-                        });
-                        webView.CoreWebView2.PostWebMessageAsJson(json);
-                    }
-
-                    // 最前面オーバーレイへ状態通知
-                    if (_overlayWindow != null && (_overlayWindow.IsVisible || (!_overlayWindow.IsUserDismissed && snapshot.FreerideOverlayEnabled) || _overlayWindow.IsUserForcedVisible))
+                    // 最前面オーバーレイへ状態通知 (カウントダウン表示を遅延なく即時反映)
+                    if (_overlayWindow != null && (_overlayWindow.IsVisible || snapshot.IsWorkoutActive || (!_overlayWindow.IsUserDismissed && snapshot.FreerideOverlayEnabled) || _overlayWindow.IsUserForcedVisible))
                     {
                         _overlayWindow.SendState(snapshot, snapshot.Workout);
+                    }
+
+                    // メインGUI (WebView2 / SoundEngine) へ状態通知
+                    if (webView.CoreWebView2 != null)
+                    {
+                        webView.CoreWebView2.PostWebMessageAsJson(json);
                     }
                 }
                 catch
                 {
                     // UI通信中の軽微な例外は握りつぶす
                 }
-            });
+            }, priority);
         }
 
         private void BridgeService_OnLogMessage(string message)

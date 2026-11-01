@@ -588,5 +588,80 @@ MINUTES PERCENT
             Assert.False(parsed.AutoSwitchProfileOnWorkout);
             Assert.False(parsed.WorkoutUseTargetPowerForThrottle);
         }
+
+        [Fact]
+        public void WorkoutEngine_HighFrequencySubSecondUpdates_ProducesExactEqualIntervalCountdown()
+        {
+            var def = new WorkoutDefinition
+            {
+                Title = "High-Freq Countdown Test",
+                TotalDurationSec = 20,
+                Segments = new System.Collections.Generic.List<WorkoutSegment>
+                {
+                    new WorkoutSegment { SegmentIndex = 0, SegmentType = "Warmup", StartSec = 0, DurationSec = 10, TargetPowerLowPct = 0.5, TargetPowerHighPct = 0.5 },
+                    new WorkoutSegment { SegmentIndex = 1, SegmentType = "IntervalOn", StartSec = 10, DurationSec = 10, TargetPowerLowPct = 1.0, TargetPowerHighPct = 1.0 }
+                }
+            };
+
+            var engine = new WorkoutEngine();
+            engine.Start(def, 200.0);
+
+            // 0.02秒 (50Hz) 刻みで更新した際、5秒前〜1秒前の各カウントダウンが正確に50ステップ(1.00秒)ずつ等間隔で維持されることを検証
+            var countPerRemainingSec = new System.Collections.Generic.Dictionary<int, int>();
+            for (int step = 0; step < 500; step++) // 500 * 0.02s = 10.00s
+            {
+                var snap = engine.CreateSnapshot();
+                if (snap.CurrentSegmentIndex == 0 && snap.SegmentRemainingSec >= 1 && snap.SegmentRemainingSec <= 5)
+                {
+                    countPerRemainingSec.TryGetValue(snap.SegmentRemainingSec, out int c);
+                    countPerRemainingSec[snap.SegmentRemainingSec] = c + 1;
+                }
+                engine.Update(0.02, 200.0);
+            }
+
+            for (int cd = 5; cd >= 1; cd--)
+            {
+                Assert.True(countPerRemainingSec.ContainsKey(cd), $"Countdown {cd} was missed");
+                Assert.Equal(50, countPerRemainingSec[cd]); // 50 steps * 0.02s = 1.00s exact
+            }
+
+            var afterTransition = engine.CreateSnapshot();
+            Assert.Equal(1, afterTransition.CurrentSegmentIndex);
+            Assert.Equal(10, afterTransition.SegmentRemainingSec);
+        }
+
+        [Fact]
+        public void BridgeService_RapidUdpPacketBurst_DoesNotAccelerateWorkoutCountdown()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig();
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+
+            var def = new WorkoutDefinition
+            {
+                Title = "UDP Burst Immunity Test",
+                TotalDurationSec = 60,
+                Segments = new System.Collections.Generic.List<WorkoutSegment>
+                {
+                    new WorkoutSegment { SegmentIndex = 0, SegmentType = "Warmup", StartSec = 0, DurationSec = 30, TargetPowerLowPct = 0.5, TargetPowerHighPct = 0.5 },
+                    new WorkoutSegment { SegmentIndex = 1, SegmentType = "IntervalOn", StartSec = 30, DurationSec = 30, TargetPowerLowPct = 1.0, TargetPowerHighPct = 1.0 }
+                }
+            };
+
+            bridge.WorkoutEngine.Start(def, 200.0);
+
+            // 同一ミリ秒内で120個のUDPパケットがバースト到着しても、ワークアウト残り時間が異常に減少しないことを検証
+            for (int i = 0; i < 120; i++)
+            {
+                byte[] bytes = new byte[324];
+                BitConverter.GetBytes(1).CopyTo(bytes, 0);
+                BitConverter.GetBytes((uint)(1000 + i * 8)).CopyTo(bytes, 4);
+                var packet = HorizonCyclingBridge.Telemetry.ForzaDataPacket.Parse(bytes);
+                bridge.HandlePacketReceived(packet);
+            }
+
+            var snap = bridge.GetWorkoutSnapshot();
+            Assert.Equal(0, snap.CurrentSegmentIndex);
+            Assert.InRange(snap.SegmentRemainingSec, 29, 30);
+        }
     }
 }

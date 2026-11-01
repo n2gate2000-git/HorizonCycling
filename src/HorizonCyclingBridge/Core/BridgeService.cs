@@ -144,6 +144,8 @@ namespace HorizonCyclingBridge.Core
         private double _cadenceSensorCadence = 0.0;
         private double _ftmsCadence = 0.0;
         private DateTime _lastLoopTime = DateTime.UtcNow;
+        private long _lastWorkoutTimestamp = 0;
+        private long _lastIdleHousekeepingTimestamp = 0;
 
         // メニュー画面・0,0,0ワープ対策用キャッシュ
         private bool _hasValidPosition = false;
@@ -807,6 +809,30 @@ namespace HorizonCyclingBridge.Core
             return res;
         }
 
+        private void ResetWorkoutClock()
+        {
+            Interlocked.Exchange(ref _lastWorkoutTimestamp, Stopwatch.GetTimestamp());
+        }
+
+        private void AdvanceWorkoutClock()
+        {
+            if (!_workoutEngine.IsActive)
+            {
+                Interlocked.Exchange(ref _lastWorkoutTimestamp, 0);
+                return;
+            }
+
+            long nowTicks = Stopwatch.GetTimestamp();
+            long prevTicks = Interlocked.Exchange(ref _lastWorkoutTimestamp, nowTicks);
+            if (prevTicks <= 0) return;
+
+            double deltaSec = (double)(nowTicks - prevTicks) / Stopwatch.Frequency;
+            if (deltaSec > 0.0 && deltaSec <= 5.0)
+            {
+                _workoutEngine.Update(deltaSec, _config.Ftp, _currentPower, _currentCadence);
+            }
+        }
+
         public bool StartWorkout(string filePath)
         {
             var def = _workoutLibrary.LoadWorkout(filePath);
@@ -817,6 +843,7 @@ namespace HorizonCyclingBridge.Core
             }
 
             _workoutEngine.Start(def, _config.Ftp);
+            ResetWorkoutClock();
             bool isVirtual = _config.PowerSourceType == SensorType.CyclingPower || _ftmsClient == null || !_ftmsClient.IsConnected;
             string ergModeStr = isVirtual ? "Virtual ERG mode (Manual Guidance)" : "FTMS Auto ERG mode";
             Log($"[WORKOUT] Started: \"{def.Title}\" ({def.TotalDurationSec / 60}m {def.TotalDurationSec % 60}s, {def.Segments.Count} blocks). {ergModeStr} enabled.");
@@ -827,6 +854,7 @@ namespace HorizonCyclingBridge.Core
         public void PauseWorkout()
         {
             _workoutEngine.Pause();
+            Interlocked.Exchange(ref _lastWorkoutTimestamp, 0);
             Log("[WORKOUT] Workout paused.");
             PushCurrentSnapshot();
         }
@@ -834,6 +862,7 @@ namespace HorizonCyclingBridge.Core
         public void ResumeWorkout()
         {
             _workoutEngine.Resume();
+            ResetWorkoutClock();
             Log("[WORKOUT] Workout resumed.");
             PushCurrentSnapshot();
         }
@@ -843,6 +872,7 @@ namespace HorizonCyclingBridge.Core
             if (_workoutEngine.IsActive)
             {
                 _workoutEngine.Stop();
+                Interlocked.Exchange(ref _lastWorkoutTimestamp, 0);
                 // 勾配モードへ復帰するため抵抗リセット
                 if (_isBleConnected && _ftmsClient != null)
                 {
@@ -857,6 +887,7 @@ namespace HorizonCyclingBridge.Core
         public void SkipWorkoutStep()
         {
             _workoutEngine.SkipStep();
+            ResetWorkoutClock();
             Log("[WORKOUT] Skipped to next step.");
             PushCurrentSnapshot();
         }
@@ -864,6 +895,7 @@ namespace HorizonCyclingBridge.Core
         public void PreviousWorkoutStep()
         {
             _workoutEngine.PreviousStep();
+            ResetWorkoutClock();
             Log("[WORKOUT] Returned to previous step.");
             PushCurrentSnapshot();
         }
@@ -931,6 +963,7 @@ namespace HorizonCyclingBridge.Core
 
             def.IsRampTest = true;
             _workoutEngine.Start(def, _config.Ftp);
+            ResetWorkoutClock();
             Log($"[RAMP-TEST] ⚡ ランプテスト開始: \"{def.Title}\" (ウォームアップ後 毎分+20W自動上昇、ケイデンス50rpm以下で自動終了)");
             PushCurrentSnapshot();
             return true;
@@ -963,8 +996,9 @@ namespace HorizonCyclingBridge.Core
             _sessionManager.Start();
             Log("[SESSION] Auto-recording initialized. Ready to ride.");
 
-            // アイドル監視タイマー（Forza未起動時でもステータスや心拍を1秒ごとに配信）
-            _idleTimer = new System.Threading.Timer(OnIdleTimerTick, null, 1000, 1000);
+            // アイドル監視およびワークアウト高精度タイマー（25ms = 40Hz周期）
+            Interlocked.Exchange(ref _lastIdleHousekeepingTimestamp, Stopwatch.GetTimestamp());
+            _idleTimer = new System.Threading.Timer(OnIdleTimerTick, null, 25, 25);
 
             // 起動直後の初期スナップショット配信
             PushCurrentSnapshot();
@@ -1000,21 +1034,48 @@ namespace HorizonCyclingBridge.Core
         {
             if (_isDisposed) return;
 
-            // 直近1秒以上テレメトリを受信していない待機時に定期スナップショット配信
-            if ((DateTime.UtcNow - _lastPacketTime).TotalMilliseconds >= 1000)
+            double msSinceLastPacket = (DateTime.UtcNow - _lastPacketTime).TotalMilliseconds;
+
+            // 1. ワークアウト実行中は高精度ストップウォッチで常に時間を進め、
+            //    UDPパケットが途切れている場合(>50ms)でも25ms周期でスナップショットを配信して
+            //    カウントダウン表示とブザー音を正確に等間隔で駆動する
+            bool wasWorkoutActive = _workoutEngine.IsActive;
+            if (wasWorkoutActive)
             {
-                if (_workoutEngine.IsActive)
+                AdvanceWorkoutClock();
+                if (msSinceLastPacket >= 50)
                 {
-                    _workoutEngine.Update(1.0, _config.Ftp, _currentPower, _currentCadence);
+                    PushCurrentSnapshot();
                 }
+            }
 
-                // Forza未起動時でもローラーを漕いでいる場合は移動時間とカロリーを積算
-                if (SessionManager.IsCyclingActive(_currentPower, _currentCadence, _currentHeartRate))
+            // 2. 直近1秒以上テレメトリを受信していない待機時の定期処理 (1秒周期)
+            if (msSinceLastPacket >= 1000)
+            {
+                long nowTicks = Stopwatch.GetTimestamp();
+                long prevIdleTicks = Interlocked.Read(ref _lastIdleHousekeepingTimestamp);
+                double idleElapsedSec = prevIdleTicks > 0 ? (double)(nowTicks - prevIdleTicks) / Stopwatch.Frequency : 1.0;
+
+                if (prevIdleTicks <= 0 || idleElapsedSec >= 1.0)
                 {
-                    _sessionManager.UpdateMovingState(true, 1.0, _currentPower, 0.0, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
-                }
+                    Interlocked.Exchange(ref _lastIdleHousekeepingTimestamp, nowTicks);
+                    double stepSec = Math.Clamp(idleElapsedSec, 0.1, 2.0);
 
-                PushCurrentSnapshot();
+                    // Forza未起動時でもローラーを漕いでいる場合は移動時間とカロリーを積算
+                    if (SessionManager.IsCyclingActive(_currentPower, _currentCadence, _currentHeartRate))
+                    {
+                        _sessionManager.UpdateMovingState(true, stepSec, _currentPower, 0.0, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
+                    }
+
+                    if (!wasWorkoutActive)
+                    {
+                        PushCurrentSnapshot();
+                    }
+                }
+            }
+            else
+            {
+                Interlocked.Exchange(ref _lastIdleHousekeepingTimestamp, Stopwatch.GetTimestamp());
             }
         }
 
@@ -1730,7 +1791,7 @@ namespace HorizonCyclingBridge.Core
 
             if (_workoutEngine.IsActive)
             {
-                _workoutEngine.Update(deltaSec, _config.Ftp, _currentPower, _currentCadence);
+                AdvanceWorkoutClock();
             }
 
             double rawGradePercent = -Math.Tan(packet.Pitch) * 100.0;
@@ -2046,7 +2107,7 @@ namespace HorizonCyclingBridge.Core
                 ElapsedSeconds = _sessionManager.ElapsedTime.TotalSeconds,
 
                 IsWorkoutActive = _workoutEngine.IsActive,
-                Workout = _workoutEngine.IsActive ? GetWorkoutSnapshot() : null
+                Workout = (_workoutEngine.IsActive || _workoutEngine.State == "Finished") ? GetWorkoutSnapshot() : null
             };
         }
 

@@ -10,6 +10,7 @@ namespace HorizonCyclingBridge.Workout
     public class WorkoutEngine
     {
         private WorkoutDefinition? _currentWorkout;
+        private readonly object _syncLock = new();
         private string _state = "Idle"; // Idle, Running, Paused, Finished
         private double _ftp = 200.0;
         private double _intensityBias = 1.0;
@@ -148,106 +149,120 @@ namespace HorizonCyclingBridge.Workout
 
         public void Update(double deltaSec, double currentFtp, double actualPower = 0.0, double actualCadence = 0.0)
         {
-            if (_currentWorkout == null) return;
-            if (currentFtp > 0) _ftp = currentFtp;
+            int? newTargetWattsToNotify = null;
 
-            if (_state == "Running" && deltaSec > 0)
+            lock (_syncLock)
             {
-                _elapsedSecondsTotal += deltaSec;
-                _elapsedSecondsSegment += deltaSec;
+                if (_currentWorkout == null) return;
+                if (currentFtp > 0) _ftp = currentFtp;
 
-                // ランプテスト中：パワー履歴の蓄積と限界（ケイデンス低下）検知
-                if (_isRampTest && !_isRampCooldownMode)
+                if (_state == "Running" && deltaSec > 0)
                 {
-                    _powerSampleAccumSec += deltaSec;
-                    if (_powerSampleAccumSec >= 1.0)
-                    {
-                        _powerSampleAccumSec -= 1.0;
-                        _rampPowerHistory.Add(actualPower > 0 ? actualPower : (double)_lastReportedTargetWatts);
-                    }
+                    _elapsedSecondsTotal += deltaSec;
+                    _elapsedSecondsSegment += deltaSec;
 
-                    // ランプ本番ステップ中（ウォームアップ後）のケイデンス低下検知 (50rpm未満が3秒継続で終了)
-                    bool isWarmup = _currentSegmentIndex < _currentWorkout.Segments.Count &&
-                                    _currentWorkout.Segments[_currentSegmentIndex].SegmentType.Equals("Warmup", StringComparison.OrdinalIgnoreCase);
-
-                    if (!isWarmup)
+                    // ランプテスト中：パワー履歴の蓄積と限界（ケイデンス低下）検知
+                    if (_isRampTest && !_isRampCooldownMode)
                     {
-                        if (actualCadence > 0 && actualCadence < 50.0 || (actualCadence == 0 && actualPower < 30.0))
+                        _powerSampleAccumSec += deltaSec;
+                        while (_powerSampleAccumSec >= 1.0 - 1e-6)
                         {
-                            _rampLowCadenceSec += deltaSec;
-                            if (_rampLowCadenceSec >= 3.0)
+                            _powerSampleAccumSec = Math.Max(0.0, _powerSampleAccumSec - 1.0);
+                            _rampPowerHistory.Add(actualPower > 0 ? actualPower : (double)_lastReportedTargetWatts);
+                        }
+
+                        // ランプ本番ステップ中（ウォームアップ後）のケイデンス低下検知 (50rpm未満が3秒継続で終了)
+                        bool isWarmup = _currentSegmentIndex < _currentWorkout.Segments.Count &&
+                                        _currentWorkout.Segments[_currentSegmentIndex].SegmentType.Equals("Warmup", StringComparison.OrdinalIgnoreCase);
+
+                        if (!isWarmup)
+                        {
+                            if (actualCadence > 0 && actualCadence < 50.0 || (actualCadence == 0 && actualPower < 30.0))
                             {
-                                // 限界到達！自動終了判定
-                                FinishRampTest();
-                                return;
+                                _rampLowCadenceSec += deltaSec;
+                                if (_rampLowCadenceSec + 1e-6 >= 3.0)
+                                {
+                                    // 限界到達！自動終了判定
+                                    FinishRampTest();
+                                    return;
+                                }
+                            }
+                            else if (actualCadence >= 50.0)
+                            {
+                                _rampLowCadenceSec = 0.0;
                             }
                         }
-                        else if (actualCadence >= 50.0)
+                    }
+
+                    // メッセージ表示時間の減衰
+                    if (_messageRemainingSec > 0)
+                    {
+                        _messageRemainingSec -= deltaSec;
+                        if (_messageRemainingSec <= 0)
                         {
-                            _rampLowCadenceSec = 0.0;
+                            _activeMessage = null;
                         }
                     }
-                }
 
-                // メッセージ表示時間の減衰
-                if (_messageRemainingSec > 0)
-                {
-                    _messageRemainingSec -= deltaSec;
-                    if (_messageRemainingSec <= 0)
+                    // セグメント進行判定 (端数秒を次セグメントへ繰り越して累積誤差・ドリフトを防止)
+                    if (_currentSegmentIndex < _currentWorkout.Segments.Count)
                     {
-                        _activeMessage = null;
-                    }
-                }
-
-                // セグメント進行判定
-                if (_currentSegmentIndex < _currentWorkout.Segments.Count)
-                {
-                    var seg = _currentWorkout.Segments[_currentSegmentIndex];
-                    if (_elapsedSecondsSegment >= seg.DurationSec)
-                    {
-                        _currentSegmentIndex++;
-                        _elapsedSecondsSegment = 0.0;
-
-                        if (_currentSegmentIndex >= _currentWorkout.Segments.Count)
+                        while (_currentSegmentIndex < _currentWorkout.Segments.Count)
                         {
-                            if (_isRampTest && !_isRampCooldownMode)
+                            var seg = _currentWorkout.Segments[_currentSegmentIndex];
+                            if (_elapsedSecondsSegment + 1e-6 >= seg.DurationSec)
                             {
-                                FinishRampTest();
+                                _elapsedSecondsSegment = Math.Max(0.0, _elapsedSecondsSegment - seg.DurationSec);
+                                _currentSegmentIndex++;
+
+                                if (_currentSegmentIndex >= _currentWorkout.Segments.Count)
+                                {
+                                    if (_isRampTest && !_isRampCooldownMode)
+                                    {
+                                        FinishRampTest();
+                                    }
+                                    else
+                                    {
+                                        Finish();
+                                    }
+                                    return;
+                                }
+
+                                CheckCurrentTextEvents((int)Math.Floor(_elapsedSecondsSegment + 1e-6));
                             }
                             else
                             {
-                                Finish();
+                                CheckCurrentTextEvents((int)Math.Floor(_elapsedSecondsSegment + 1e-6));
+                                break;
                             }
-                            return;
                         }
-
-                        CheckCurrentTextEvents((int)_elapsedSecondsSegment);
                     }
                     else
                     {
-                        CheckCurrentTextEvents((int)_elapsedSecondsSegment);
+                        if (_isRampTest && !_isRampCooldownMode)
+                        {
+                            FinishRampTest();
+                        }
+                        else
+                        {
+                            Finish();
+                        }
+                        return;
                     }
                 }
-                else
+
+                // 現在の目標ワット数の算出
+                int targetWatts = CalculateCurrentTargetWatts();
+                if (targetWatts != _lastReportedTargetWatts)
                 {
-                    if (_isRampTest && !_isRampCooldownMode)
-                    {
-                        FinishRampTest();
-                    }
-                    else
-                    {
-                        Finish();
-                    }
-                    return;
+                    _lastReportedTargetWatts = targetWatts;
+                    newTargetWattsToNotify = targetWatts;
                 }
             }
 
-            // 現在の目標ワット数の算出
-            int targetWatts = CalculateCurrentTargetWatts();
-            if (targetWatts != _lastReportedTargetWatts)
+            if (newTargetWattsToNotify.HasValue)
             {
-                _lastReportedTargetWatts = targetWatts;
-                OnTargetPowerChanged?.Invoke(targetWatts);
+                OnTargetPowerChanged?.Invoke(newTargetWattsToNotify.Value);
             }
         }
 
@@ -359,71 +374,74 @@ namespace HorizonCyclingBridge.Workout
 
         public WorkoutStateSnapshot CreateSnapshot()
         {
-            var snap = new WorkoutStateSnapshot
+            lock (_syncLock)
             {
-                State = _state,
-                IntensityBias = Math.Round(_intensityBias, 2),
-                IsRampTest = _isRampTest,
-                RampResult = _rampResult,
-                LowCadenceSeconds = Math.Round(_rampLowCadenceSec, 1)
-            };
-
-            if (_currentWorkout == null) return snap;
-
-            snap.WorkoutTitle = _currentWorkout.Title;
-            snap.TotalDurationSec = _currentWorkout.TotalDurationSec;
-            snap.ElapsedSec = (int)Math.Floor(_elapsedSecondsTotal);
-            snap.RemainingSec = (int)Math.Ceiling(Math.Max(0.0, _currentWorkout.TotalDurationSec - _elapsedSecondsTotal));
-            snap.TotalSegmentsCount = _currentWorkout.Segments.Count;
-            snap.CurrentSegmentIndex = _currentSegmentIndex;
-            snap.ActiveMessage = _activeMessage;
-
-            if (_currentSegmentIndex < _currentWorkout.Segments.Count)
-            {
-                var seg = _currentWorkout.Segments[_currentSegmentIndex];
-                snap.CurrentSegmentType = seg.SegmentType;
-                snap.SegmentTotalDurationSec = seg.DurationSec;
-                snap.SegmentElapsedSec = (int)Math.Floor(_elapsedSecondsSegment);
-                snap.SegmentRemainingSec = (int)Math.Ceiling(Math.Max(0.0, seg.DurationSec - _elapsedSecondsSegment));
-                snap.TargetCadence = seg.TargetCadence;
-
-                double ratio = seg.DurationSec > 1 ? Math.Clamp(_elapsedSecondsSegment / seg.DurationSec, 0.0, 1.0) : 0.0;
-                double pct = seg.TargetPowerLowPct + (seg.TargetPowerHighPct - seg.TargetPowerLowPct) * ratio;
-                snap.TargetPowerPct = Math.Round(pct * _intensityBias, 2);
-                snap.TargetWatts = CalculateCurrentTargetWatts();
-                snap.CurrentPowerZone = WorkoutLibraryManager.GetPowerZone(snap.TargetPowerPct);
-            }
-
-            // 次のセグメントの予告
-            if (_currentSegmentIndex + 1 < _currentWorkout.Segments.Count)
-            {
-                var nextSeg = _currentWorkout.Segments[_currentSegmentIndex + 1];
-                snap.NextDurationSec = nextSeg.DurationSec;
-                snap.NextTargetWatts = (int)Math.Round(_ftp * nextSeg.TargetPowerLowPct * _intensityBias);
-                snap.NextSegmentType = nextSeg.SegmentType;
-                snap.NextTargetCadence = nextSeg.TargetCadence;
-                snap.NextPowerZone = WorkoutLibraryManager.GetPowerZone(nextSeg.TargetPowerLowPct);
-            }
-
-            // セグメント一覧
-            for (int i = 0; i < _currentWorkout.Segments.Count; i++)
-            {
-                var s = _currentWorkout.Segments[i];
-                snap.Segments.Add(new WorkoutSegmentSnapshotItem
+                var snap = new WorkoutStateSnapshot
                 {
-                    Index = i,
-                    Type = s.SegmentType,
-                    StartSec = s.StartSec,
-                    DurationSec = s.DurationSec,
-                    TargetWattsLow = (int)Math.Round(_ftp * s.TargetPowerLowPct * _intensityBias),
-                    TargetWattsHigh = (int)Math.Round(_ftp * s.TargetPowerHighPct * _intensityBias),
-                    Zone = WorkoutLibraryManager.GetPowerZone(s.TargetPowerLowPct),
-                    IsCompleted = i < _currentSegmentIndex,
-                    IsCurrent = i == _currentSegmentIndex
-                });
-            }
+                    State = _state,
+                    IntensityBias = Math.Round(_intensityBias, 2),
+                    IsRampTest = _isRampTest,
+                    RampResult = _rampResult,
+                    LowCadenceSeconds = Math.Round(_rampLowCadenceSec, 1)
+                };
 
-            return snap;
+                if (_currentWorkout == null) return snap;
+
+                snap.WorkoutTitle = _currentWorkout.Title;
+                snap.TotalDurationSec = _currentWorkout.TotalDurationSec;
+                snap.ElapsedSec = (int)Math.Floor(_elapsedSecondsTotal + 1e-6);
+                snap.RemainingSec = (int)Math.Ceiling(Math.Max(0.0, Math.Round(_currentWorkout.TotalDurationSec - _elapsedSecondsTotal, 6)));
+                snap.TotalSegmentsCount = _currentWorkout.Segments.Count;
+                snap.CurrentSegmentIndex = _currentSegmentIndex;
+                snap.ActiveMessage = _activeMessage;
+
+                if (_currentSegmentIndex < _currentWorkout.Segments.Count)
+                {
+                    var seg = _currentWorkout.Segments[_currentSegmentIndex];
+                    snap.CurrentSegmentType = seg.SegmentType;
+                    snap.SegmentTotalDurationSec = seg.DurationSec;
+                    snap.SegmentElapsedSec = (int)Math.Floor(_elapsedSecondsSegment + 1e-6);
+                    snap.SegmentRemainingSec = (int)Math.Ceiling(Math.Max(0.0, Math.Round(seg.DurationSec - _elapsedSecondsSegment, 6)));
+                    snap.TargetCadence = seg.TargetCadence;
+
+                    double ratio = seg.DurationSec > 1 ? Math.Clamp(_elapsedSecondsSegment / seg.DurationSec, 0.0, 1.0) : 0.0;
+                    double pct = seg.TargetPowerLowPct + (seg.TargetPowerHighPct - seg.TargetPowerLowPct) * ratio;
+                    snap.TargetPowerPct = Math.Round(pct * _intensityBias, 2);
+                    snap.TargetWatts = CalculateCurrentTargetWatts();
+                    snap.CurrentPowerZone = WorkoutLibraryManager.GetPowerZone(snap.TargetPowerPct);
+                }
+
+                // 次のセグメントの予告
+                if (_currentSegmentIndex + 1 < _currentWorkout.Segments.Count)
+                {
+                    var nextSeg = _currentWorkout.Segments[_currentSegmentIndex + 1];
+                    snap.NextDurationSec = nextSeg.DurationSec;
+                    snap.NextTargetWatts = (int)Math.Round(_ftp * nextSeg.TargetPowerLowPct * _intensityBias);
+                    snap.NextSegmentType = nextSeg.SegmentType;
+                    snap.NextTargetCadence = nextSeg.TargetCadence;
+                    snap.NextPowerZone = WorkoutLibraryManager.GetPowerZone(nextSeg.TargetPowerLowPct);
+                }
+
+                // セグメント一覧
+                for (int i = 0; i < _currentWorkout.Segments.Count; i++)
+                {
+                    var s = _currentWorkout.Segments[i];
+                    snap.Segments.Add(new WorkoutSegmentSnapshotItem
+                    {
+                        Index = i,
+                        Type = s.SegmentType,
+                        StartSec = s.StartSec,
+                        DurationSec = s.DurationSec,
+                        TargetWattsLow = (int)Math.Round(_ftp * s.TargetPowerLowPct * _intensityBias),
+                        TargetWattsHigh = (int)Math.Round(_ftp * s.TargetPowerHighPct * _intensityBias),
+                        Zone = WorkoutLibraryManager.GetPowerZone(s.TargetPowerLowPct),
+                        IsCompleted = i < _currentSegmentIndex,
+                        IsCurrent = i == _currentSegmentIndex
+                    });
+                }
+
+                return snap;
+            }
         }
 
         private void NotifyState()

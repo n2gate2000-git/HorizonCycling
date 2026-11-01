@@ -30,6 +30,18 @@
 
       this.loadSettings();
       this.setupAutoResume();
+      this.setupFastIpcListener();
+    }
+
+    setupFastIpcListener() {
+      if (typeof window !== 'undefined' && window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', (event) => {
+          const msg = event.data;
+          if (msg && msg.type === 'state' && msg.payload) {
+            this.update(msg.payload.Workout);
+          }
+        });
+      }
     }
 
     loadSettings() {
@@ -337,43 +349,11 @@
         return;
       }
 
-      // 1. カウントダウン予告音の判定 (30秒前にTTSアナウンス、10秒前に1回ビープ、5秒前から1秒ごとビープ)
-      if (workout.State === 'Running' && workout.CurrentSegmentIndex + 1 < workout.TotalSegmentsCount) {
-        const rem = workout.SegmentRemainingSec;
-        if (rem === 30 && this.lastCountdownSec !== 30) {
-          this.lastCountdownSec = 30;
-          if (this.ttsEnabled) {
-            const nextSeg = workout.Segments ? workout.Segments[workout.CurrentSegmentIndex + 1] : null;
-            const nextWatts = workout.NextTargetWatts || (nextSeg ? nextSeg.TargetWattsLow : 0);
-            const nextDur = workout.NextDurationSec || (nextSeg ? nextSeg.DurationSec : 0);
-            const m = Math.floor(nextDur / 60);
-            const s = nextDur % 60;
-            const durText = m > 0 ? (s > 0 ? `${m}分${s}秒` : `${m}分間`) : `${s}秒間`;
-            const durTextEn = m > 0 ? (s > 0 ? `${m}m ${s}s` : `${m} minutes`) : `${s} seconds`;
-            const nextType = workout.NextSegmentType || (nextSeg ? nextSeg.Type : '');
-            const isEn = window.i18n && window.i18n.getLanguage() === 'en';
-            const msg = isEn
-              ? `Next block in 30 seconds: ${nextType}, target ${nextWatts} watts for ${durTextEn}`
-              : `30秒後に次のセグメントです。${nextType}、目標${nextWatts}ワット、持続${durText}`;
-            this.speak(msg);
-          }
-        } else if (rem === 10 || (rem >= 1 && rem <= 5)) {
-          if (this.lastCountdownSec !== rem) {
-            this.lastCountdownSec = rem;
-            if (rem === 10) {
-              this.playWarning10s();
-            } else {
-              this.playCountdownTick(rem);
-            }
-          }
-        } else if (rem > 30 || (rem > 10 && rem < 30) || (rem > 5 && rem < 10) || rem <= 0) {
-          this.lastCountdownSec = -1;
-        }
-      }
-
-      // 2. セグメント切り替え瞬間の判定
+      // 1. セグメント切り替え瞬間の判定 (カウントダウン判定より先に評価してリセット順序の不整合を防止)
       const curIdx = workout.CurrentSegmentIndex;
+      let justTransitionedSegment = false;
       if (curIdx !== this.lastSegmentIndex) {
+        justTransitionedSegment = true;
         const isInitialStart = (this.lastSegmentIndex === -1);
         const prevIdx = this.lastSegmentIndex;
         this.lastSegmentIndex = curIdx;
@@ -433,6 +413,40 @@
               this.speak(msg);
             }
           }
+        }
+      }
+
+      // 2. カウントダウン予告音の判定 (30秒前にTTSアナウンス、10秒前に1回ビープ、5秒前から1秒ごとビープ)
+      if (!justTransitionedSegment && workout.State === 'Running' && workout.CurrentSegmentIndex + 1 < workout.TotalSegmentsCount) {
+        const rem = workout.SegmentRemainingSec;
+        if (rem === 30 && this.lastCountdownSec !== 30) {
+          this.lastCountdownSec = 30;
+          if (this.ttsEnabled) {
+            const nextSeg = workout.Segments ? workout.Segments[workout.CurrentSegmentIndex + 1] : null;
+            const nextWatts = workout.NextTargetWatts || (nextSeg ? nextSeg.TargetWattsLow : 0);
+            const nextDur = workout.NextDurationSec || (nextSeg ? nextSeg.DurationSec : 0);
+            const m = Math.floor(nextDur / 60);
+            const s = nextDur % 60;
+            const durText = m > 0 ? (s > 0 ? `${m}分${s}秒` : `${m}分間`) : `${s}秒間`;
+            const durTextEn = m > 0 ? (s > 0 ? `${m}m ${s}s` : `${m} minutes`) : `${s} seconds`;
+            const nextType = workout.NextSegmentType || (nextSeg ? nextSeg.Type : '');
+            const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+            const msg = isEn
+              ? `Next block in 30 seconds: ${nextType}, target ${nextWatts} watts for ${durTextEn}`
+              : `30秒後に次のセグメントです。${nextType}、目標${nextWatts}ワット、持続${durText}`;
+            this.speak(msg);
+          }
+        } else if (rem === 10 || (rem >= 1 && rem <= 5)) {
+          if (this.lastCountdownSec !== rem) {
+            this.lastCountdownSec = rem;
+            if (rem === 10) {
+              this.playWarning10s();
+            } else {
+              this.playCountdownTick(rem);
+            }
+          }
+        } else if (rem > 30 || (rem > 10 && rem < 30) || (rem > 5 && rem < 10) || rem <= 0) {
+          this.lastCountdownSec = -1;
         }
       }
 
