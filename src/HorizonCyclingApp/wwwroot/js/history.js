@@ -806,7 +806,15 @@ class SessionHistoryController {
     });
 
     // 選択されていない場合、先頭（最新）を自動選択
-    if (!this.selectedSession && this.historyList.length > 0) {
+    if (this.selectedSession) {
+      const updated = this.historyList.find(x => x.FileName === this.selectedSession.FileName);
+      if (updated) {
+        this.selectedSession = updated;
+        this.updateSessionStats();
+      } else if (this.historyList.length > 0) {
+        this.selectSession(this.historyList[0]);
+      }
+    } else if (this.historyList.length > 0) {
       this.selectSession(this.historyList[0]);
     }
   }

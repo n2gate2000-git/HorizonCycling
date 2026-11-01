@@ -111,6 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingWeight = document.getElementById('settingWeight');
   const settingPedalBrake = document.getElementById('settingPedalBrake');
   const settingFreerideOverlay = document.getElementById('settingFreerideOverlay');
+  const settingCyclingOnlyMetrics = document.getElementById('settingCyclingOnlyMetrics');
   const settingAutoSwitchProfile = document.getElementById('settingAutoSwitchProfile');
   const settingWorkoutTargetPowerThrottle = document.getElementById('settingWorkoutTargetPowerThrottle');
   window.isAutoSwitchProfileEnabled = () => settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
@@ -692,6 +693,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const restingHr = parseInt(settingRestingHr ? settingRestingHr.value : 60) || 60;
     const pedalBrake = settingPedalBrake.checked;
     const freerideOverlay = settingFreerideOverlay ? settingFreerideOverlay.checked : false;
+    const cyclingOnlyMetrics = settingCyclingOnlyMetrics ? settingCyclingOnlyMetrics.checked : true;
     const autoSwitchProfile = settingAutoSwitchProfile ? settingAutoSwitchProfile.checked : false;
     const workoutTargetPowerThrottle = settingWorkoutTargetPowerThrottle ? settingWorkoutTargetPowerThrottle.checked : false;
     const recentDist = parseInt(settingProfileRecentDistance ? settingProfileRecentDistance.value : 200) || 200;
@@ -716,6 +718,7 @@ document.addEventListener('DOMContentLoaded', () => {
       freerideOverlay,
       autoSwitchProfileOnWorkout: autoSwitchProfile,
       workoutUseTargetPowerForThrottle: workoutTargetPowerThrottle,
+      cyclingOnlyMetrics,
       maxHeartRate: maxHr,
       restingHeartRate: restingHr,
       profileRecentDistance: recentDist,
@@ -730,6 +733,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const mapScale = parseFloat(settingMapScale.value) || 0.70;
     const invertZ = settingInvertZ.checked;
     postMessageToHost('updateMapConfig', { scale: mapScale, invertZ: invertZ });
+    historyController.refreshList();
 
     settingsModal.classList.add('hidden');
   });
@@ -869,6 +873,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof data.payload.workoutUseTargetPowerForThrottle !== 'undefined' && settingWorkoutTargetPowerThrottle) {
           settingWorkoutTargetPowerThrottle.checked = data.payload.workoutUseTargetPowerForThrottle;
+        }
+        if (typeof data.payload.cyclingOnlyMetrics !== 'undefined' && settingCyclingOnlyMetrics) {
+          settingCyclingOnlyMetrics.checked = data.payload.cyclingOnlyMetrics;
         }
         if (data.payload.maxHeartRate && settingMaxHr) {
           currentMaxHr = data.payload.maxHeartRate;

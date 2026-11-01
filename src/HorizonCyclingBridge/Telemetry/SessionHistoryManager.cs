@@ -13,6 +13,7 @@ namespace HorizonCyclingBridge.Telemetry
         public string StartTime { get; set; } = "";
         public string EndTime { get; set; } = "";
         public double MovingDurationSec { get; set; }
+        public double CyclingDurationSec { get; set; }
         public double TotalDurationSec { get; set; }
         public double DistanceKm { get; set; }
         public double ElevationGainM { get; set; }
@@ -35,8 +36,15 @@ namespace HorizonCyclingBridge.Telemetry
     {
         /// <summary>
         /// 保存されたセッション履歴の一覧を取得します（最新順）
+        /// cyclingOnlyMetrics が指定されている場合、points 配列が存在するログに対して指定モードで消費カロリー・NP・IF・TSSを再計算します。
         /// </summary>
-        public static List<SessionHistoryItem> GetHistoryList(string activitiesDirectory)
+        public static List<SessionHistoryItem> GetHistoryList(
+            string activitiesDirectory,
+            bool? cyclingOnlyMetrics = null,
+            double riderWeightKg = 70.0,
+            double defaultFtp = 200.0,
+            int maxHeartRate = 190,
+            int restingHeartRate = 60)
         {
             var list = new List<SessionHistoryItem>();
             if (!Directory.Exists(activitiesDirectory))
@@ -67,6 +75,7 @@ namespace HorizonCyclingBridge.Telemetry
                     if (root.TryGetProperty("summary", out var sum))
                     {
                         if (sum.TryGetProperty("movingDurationSec", out var md)) item.MovingDurationSec = md.GetDouble();
+                        if (sum.TryGetProperty("cyclingDurationSec", out var cd)) item.CyclingDurationSec = cd.GetDouble();
                         if (sum.TryGetProperty("totalDurationSec", out var td)) item.TotalDurationSec = td.GetDouble();
                         if (sum.TryGetProperty("distanceKm", out var d)) item.DistanceKm = d.GetDouble();
                         if (sum.TryGetProperty("elevationGainM", out var eg)) item.ElevationGainM = eg.GetDouble();
@@ -87,13 +96,29 @@ namespace HorizonCyclingBridge.Telemetry
                         if (item.Tss == 0 && item.MovingDurationSec > 0)
                         {
                             double normPower = item.NormalizedPowerWatts > 0 ? item.NormalizedPowerWatts : item.AvgPowerWatts;
-                            double ftp = item.Ftp > 0 ? item.Ftp : 200.0;
+                            double ftp = item.Ftp > 0 ? item.Ftp : (defaultFtp > 0 ? defaultFtp : 200.0);
                             if (normPower > 0 && ftp > 0)
                             {
                                 item.IntensityFactor = Math.Round(normPower / ftp, 2);
                                 item.Tss = Math.Round((item.MovingDurationSec * Math.Pow(normPower, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0, 1);
                             }
                         }
+                    }
+
+                    // cyclingOnlyMetrics が明示指定されており、points 配列が存在する場合はトラックポイントから再計算
+                    if (cyclingOnlyMetrics.HasValue &&
+                        root.TryGetProperty("points", out var pts) &&
+                        pts.ValueKind == JsonValueKind.Array &&
+                        pts.GetArrayLength() > 0)
+                    {
+                        RecalculateMetricsFromPoints(
+                            item,
+                            pts,
+                            cyclingOnlyMetrics.Value,
+                            riderWeightKg,
+                            defaultFtp,
+                            maxHeartRate,
+                            restingHeartRate);
                     }
 
                     list.Add(item);
@@ -106,6 +131,224 @@ namespace HorizonCyclingBridge.Telemetry
 
             // 新しい順（ファイル名または開始日時の降順）にソート
             return list.OrderByDescending(x => x.StartTime).ThenByDescending(x => x.FileName).ToList();
+        }
+
+        private static void RecalculateMetricsFromPoints(
+            SessionHistoryItem item,
+            JsonElement pts,
+            bool cyclingOnly,
+            double riderWeightKg,
+            double defaultFtp,
+            int maxHeartRate,
+            int restingHeartRate)
+        {
+            int count = pts.GetArrayLength();
+            if (count <= 0) return;
+
+            double[] powers = new double[count];
+            double[] cadences = new double[count];
+            double[] heartRates = new double[count];
+            double[] speeds = new double[count];
+            double[] dts = new double[count];
+
+            DateTime? prevTime = null;
+            double totalRawDt = 0.0;
+
+            int idx = 0;
+            foreach (var pt in pts.EnumerateArray())
+            {
+                double power = GetDoubleProp(pt, "Power", "power");
+                double cadence = GetDoubleProp(pt, "Cadence", "cadence");
+                double hr = GetDoubleProp(pt, "HeartRate", "heartRate");
+                double speed = GetDoubleProp(pt, "SpeedKmh", "speedKmh");
+                bool isTeleport = GetBoolProp(pt, "IsTeleport", "isTeleport");
+
+                double dt = 1.0;
+                DateTime? curTime = GetDateTimeProp(pt, "Timestamp", "timestamp");
+                if (idx > 0 && curTime.HasValue && prevTime.HasValue && !isTeleport)
+                {
+                    double diff = (curTime.Value - prevTime.Value).TotalSeconds;
+                    if (diff > 0.0 && diff <= 5.0)
+                    {
+                        dt = diff;
+                    }
+                }
+                prevTime = curTime;
+
+                powers[idx] = power;
+                cadences[idx] = cadence;
+                heartRates[idx] = hr;
+                speeds[idx] = speed;
+                dts[idx] = dt;
+                totalRawDt += dt;
+                idx++;
+            }
+
+            double dtScale = 1.0;
+            if (totalRawDt > 0.0 && item.MovingDurationSec > totalRawDt * 1.2)
+            {
+                dtScale = item.MovingDurationSec / totalRawDt;
+            }
+
+            double safeWeight = riderWeightKg > 0 ? riderWeightKg : 70.0;
+            double ftp = item.Ftp > 0 ? item.Ftp : (defaultFtp > 0 ? defaultFtp : 200.0);
+            item.Ftp = ftp;
+
+            if (cyclingOnly)
+            {
+                double cyclingSec = 0.0;
+                double sumPower = 0.0;
+                int cyclingCount = 0;
+                double calories = 0.0;
+                double hrTss = 0.0;
+
+                List<double> rolling30s = new List<double>();
+                double sumFourthPower = 0.0;
+                int rollingCount = 0;
+
+                for (int i = 0; i < count; i++)
+                {
+                    double p = powers[i];
+                    double c = cadences[i];
+                    double h = heartRates[i];
+                    double s = speeds[i];
+                    double dt = dts[i] * dtScale;
+
+                    if (SessionManager.IsCyclingActive(p, c, h))
+                    {
+                        cyclingSec += dt;
+                        sumPower += p;
+                        cyclingCount++;
+
+                        calories += SessionManager.CalculateStepCaloriesKcal(
+                            dt, p, c, h, s, safeWeight, cyclingOnlyMetrics: true, maxHeartRate, restingHeartRate);
+
+                        if (p <= 0.0 && h > 0.0)
+                        {
+                            hrTss += SessionManager.CalculateStepHrTss(dt, h, maxHeartRate, restingHeartRate);
+                        }
+
+                        rolling30s.Add(p);
+                        if (rolling30s.Count > 30) rolling30s.RemoveAt(0);
+                        if (rolling30s.Count >= 10)
+                        {
+                            double avg = 0.0;
+                            for (int r = 0; r < rolling30s.Count; r++) avg += rolling30s[r];
+                            avg /= rolling30s.Count;
+                            sumFourthPower += Math.Pow(avg, 4);
+                            rollingCount++;
+                        }
+                    }
+                }
+
+                item.CyclingDurationSec = Math.Round(cyclingSec, 1);
+                item.AvgPowerWatts = cyclingCount > 0 ? Math.Round(sumPower / cyclingCount, 1) : 0.0;
+                item.NormalizedPowerWatts = rollingCount > 0
+                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 0)
+                    : Math.Round(item.AvgPowerWatts, 0);
+
+                if (item.NormalizedPowerWatts > 0 && ftp > 0)
+                {
+                    item.IntensityFactor = Math.Round(item.NormalizedPowerWatts / ftp, 2);
+                    double powerTss = cyclingSec > 0
+                        ? (cyclingSec * Math.Pow(item.NormalizedPowerWatts, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0
+                        : 0.0;
+                    item.Tss = Math.Round(powerTss + hrTss, 1);
+                }
+                else
+                {
+                    item.IntensityFactor = 0.0;
+                    item.Tss = Math.Round(hrTss, 1);
+                }
+
+                item.CaloriesKcal = Math.Round(calories, 0);
+            }
+            else
+            {
+                double movingSec = item.MovingDurationSec > 0 ? item.MovingDurationSec : totalRawDt;
+                double sumPower = 0.0;
+                double calories = 0.0;
+
+                List<double> rolling30s = new List<double>();
+                double sumFourthPower = 0.0;
+                int rollingCount = 0;
+
+                for (int i = 0; i < count; i++)
+                {
+                    double p = powers[i];
+                    double c = cadences[i];
+                    double h = heartRates[i];
+                    double s = speeds[i];
+                    double dt = dts[i] * dtScale;
+
+                    sumPower += p;
+                    calories += SessionManager.CalculateStepCaloriesKcal(
+                        dt, p, c, h, s, safeWeight, cyclingOnlyMetrics: false, maxHeartRate, restingHeartRate);
+
+                    rolling30s.Add(p);
+                    if (rolling30s.Count > 30) rolling30s.RemoveAt(0);
+                    if (rolling30s.Count >= 10)
+                    {
+                        double avg = 0.0;
+                        for (int r = 0; r < rolling30s.Count; r++) avg += rolling30s[r];
+                        avg /= rolling30s.Count;
+                        sumFourthPower += Math.Pow(avg, 4);
+                        rollingCount++;
+                    }
+                }
+
+                item.AvgPowerWatts = Math.Round(sumPower / count, 1);
+                item.NormalizedPowerWatts = rollingCount > 0
+                    ? Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25), 0)
+                    : Math.Round(item.AvgPowerWatts, 0);
+
+                if (item.NormalizedPowerWatts > 0 && ftp > 0 && movingSec > 0)
+                {
+                    item.IntensityFactor = Math.Round(item.NormalizedPowerWatts / ftp, 2);
+                    item.Tss = Math.Round((movingSec * Math.Pow(item.NormalizedPowerWatts, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0, 1);
+                }
+                else
+                {
+                    item.IntensityFactor = 0.0;
+                    item.Tss = 0.0;
+                }
+
+                if (calories > 0.0)
+                {
+                    item.CaloriesKcal = Math.Round(calories, 0);
+                }
+                else
+                {
+                    double workKj = (item.AvgPowerWatts * movingSec) / 1000.0;
+                    item.CaloriesKcal = Math.Round(workKj * 1.0 + (safeWeight * (movingSec / 3600.0)), 0);
+                }
+            }
+        }
+
+        private static double GetDoubleProp(JsonElement el, string prop1, string prop2)
+        {
+            if (el.TryGetProperty(prop1, out var v1) && v1.ValueKind == JsonValueKind.Number) return v1.GetDouble();
+            if (el.TryGetProperty(prop2, out var v2) && v2.ValueKind == JsonValueKind.Number) return v2.GetDouble();
+            return 0.0;
+        }
+
+        private static bool GetBoolProp(JsonElement el, string prop1, string prop2)
+        {
+            if (el.TryGetProperty(prop1, out var v1) && (v1.ValueKind == JsonValueKind.True || v1.ValueKind == JsonValueKind.False)) return v1.GetBoolean();
+            if (el.TryGetProperty(prop2, out var v2) && (v2.ValueKind == JsonValueKind.True || v2.ValueKind == JsonValueKind.False)) return v2.GetBoolean();
+            return false;
+        }
+
+        private static DateTime? GetDateTimeProp(JsonElement el, string prop1, string prop2)
+        {
+            string? s = null;
+            if (el.TryGetProperty(prop1, out var v1) && v1.ValueKind == JsonValueKind.String) s = v1.GetString();
+            else if (el.TryGetProperty(prop2, out var v2) && v2.ValueKind == JsonValueKind.String) s = v2.GetString();
+            if (!string.IsNullOrEmpty(s) && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            {
+                return dt;
+            }
+            return null;
         }
 
         /// <summary>

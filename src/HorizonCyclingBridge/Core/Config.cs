@@ -36,6 +36,7 @@ namespace HorizonCyclingBridge.Core
         public double TrainerDifficulty { get; set; } = 0.5;
         public double Ftp { get; set; } = 200.0;
         public double RiderWeightKg { get; set; } = 70.0; // ライダー体重 (デフォルト 70.0kg)
+        public bool CyclingOnlyMetricsEnabled { get; set; } = true; // 消費カロリー・TSSを自転車走行分（パワー・心拍・ケイデンス記録時）のみ計算するか（デフォルトON）
         public bool PedalBrakeEnabled { get; set; } = false; // ペダルブレーキ有効フラグ（デフォルトOFF）
         public bool FreerideOverlayEnabled { get; set; } = false; // 通常走行時の最前面HUDオーバーレイ表示（オプション、デフォルトOFF）
         public bool AutoSwitchProfileOnWorkout { get; set; } = false; // ワークアウト開始時に走行プロファイル表示へ自動切替（オプション、デフォルトOFF）

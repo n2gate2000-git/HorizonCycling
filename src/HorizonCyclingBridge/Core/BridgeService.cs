@@ -38,6 +38,7 @@ namespace HorizonCyclingBridge.Core
         public bool FreerideOverlayEnabled { get; set; } = false;
         public bool AutoSwitchProfileOnWorkout { get; set; } = false;
         public bool WorkoutUseTargetPowerForThrottle { get; set; } = false;
+        public bool CyclingOnlyMetricsEnabled { get; set; } = true;
 
         // リアルタイムメトリクス
         public double Power { get; set; } = 0.0;
@@ -190,7 +191,7 @@ namespace HorizonCyclingBridge.Core
                 InvertZ = _config.InvertZ
             };
             _elevationTracker = new ElevationTracker();
-            _sessionManager = new SessionManager();
+            _sessionManager = new SessionManager { CyclingOnlyMetricsEnabled = _config.CyclingOnlyMetricsEnabled };
 
             _workoutLibrary = new WorkoutLibraryManager(ftp: _config.Ftp);
             _workoutEngine = new WorkoutEngine();
@@ -395,6 +396,15 @@ namespace HorizonCyclingBridge.Core
             _config.WorkoutUseTargetPowerForThrottle = enabled;
             ConfigManager.Save(_config);
             Log($"[CONFIG] Workout Target Power Throttle {(enabled ? "Enabled" : "Disabled")}.");
+            PushCurrentSnapshot();
+        }
+
+        public void SetCyclingOnlyMetrics(bool enabled)
+        {
+            _config.CyclingOnlyMetricsEnabled = enabled;
+            _sessionManager.CyclingOnlyMetricsEnabled = enabled;
+            ConfigManager.Save(_config);
+            Log($"[CONFIG] Cycling-only Calorie/TSS calculation {(enabled ? "Enabled" : "Disabled")}.");
             PushCurrentSnapshot();
         }
 
@@ -712,7 +722,7 @@ namespace HorizonCyclingBridge.Core
                 _sessionManager.AddTrackPoint(lat, lon, pixelX, pixelY, _elevationTracker.CurrentElevation, 0.0, 0.0, _currentPower, _currentCadence, _currentHeartRate, _filteredGrade, _elevationTracker.TotalDistanceMeters / 1000.0);
             }
 
-            var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
+            var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp, _config.CyclingOnlyMetricsEnabled, _config.MaxHeartRate, _config.RestingHeartRate);
             if (!string.IsNullOrEmpty(summary.SavedFilePath))
             {
                 Log($"[SESSION] Finished. Saved to: {summary.SavedFilePath}");
@@ -738,7 +748,7 @@ namespace HorizonCyclingBridge.Core
             SessionSummary? summary = null;
             if (_sessionManager.PointCount > 0 || _elevationTracker.TotalDistanceMeters > 0)
             {
-                summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
+                summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp, _config.CyclingOnlyMetricsEnabled, _config.MaxHeartRate, _config.RestingHeartRate);
                 if (!string.IsNullOrEmpty(summary.SavedFilePath))
                 {
                     Log($"[SESSION] Saved previous session before clearing: {summary.SavedFilePath}");
@@ -763,7 +773,7 @@ namespace HorizonCyclingBridge.Core
 
         public List<SessionHistoryItem> GetHistoryList()
         {
-            return SessionHistoryManager.GetHistoryList(ActivitiesDirectory);
+            return SessionHistoryManager.GetHistoryList(ActivitiesDirectory, _config.CyclingOnlyMetricsEnabled, _config.RiderWeightKg, _config.Ftp, _config.MaxHeartRate, _config.RestingHeartRate);
         }
 
         public string? GetHistoryDetailJson(string fileName)
@@ -999,9 +1009,9 @@ namespace HorizonCyclingBridge.Core
                 }
 
                 // Forza未起動時でもローラーを漕いでいる場合は移動時間とカロリーを積算
-                if (_currentPower > 0)
+                if (SessionManager.IsCyclingActive(_currentPower, _currentCadence, _currentHeartRate))
                 {
-                    _sessionManager.UpdateMovingState(true, 1.0, _currentPower, 0.0, _config.RiderWeightKg);
+                    _sessionManager.UpdateMovingState(true, 1.0, _currentPower, 0.0, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
                 }
 
                 PushCurrentSnapshot();
@@ -1838,7 +1848,7 @@ namespace HorizonCyclingBridge.Core
 
                 // オートポーズ判定（車速 >= 1.0 km/h かつ 有効座標 かつ 非ファストトラベル）
                 bool isMoving = packet.SpeedKmh >= 1.0f && !isFastTravel;
-                _sessionManager.UpdateMovingState(isMoving, deltaSec, _currentPower, packet.SpeedKmh, _config.RiderWeightKg);
+                _sessionManager.UpdateMovingState(isMoving, deltaSec, _currentPower, packet.SpeedKmh, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
 
                 // セッショントラックポイント記録 (走行中かつ有効座標のみ)
                 double currentTargetSpeed = (_strategy as SimulationMappingStrategy)?.TargetSpeedKmh ?? 0.0;
@@ -1849,7 +1859,7 @@ namespace HorizonCyclingBridge.Core
             else
             {
                 // メニュー中や停止中は移動フラグをfalseにしてオートポーズ
-                _sessionManager.UpdateMovingState(false, deltaSec, _currentPower, 0.0, _config.RiderWeightKg);
+                _sessionManager.UpdateMovingState(false, deltaSec, _currentPower, 0.0, _config.RiderWeightKg, _currentCadence, _currentHeartRate, _config.MaxHeartRate, _config.RestingHeartRate);
                 // メニュー中や0,0,0受信時は直前の有効座標を維持して原点ジャンプを防ぐ
                 if (_hasValidPosition)
                 {
@@ -1999,6 +2009,7 @@ namespace HorizonCyclingBridge.Core
                 FreerideOverlayEnabled = _config.FreerideOverlayEnabled,
                 AutoSwitchProfileOnWorkout = _config.AutoSwitchProfileOnWorkout,
                 WorkoutUseTargetPowerForThrottle = _config.WorkoutUseTargetPowerForThrottle,
+                CyclingOnlyMetricsEnabled = _config.CyclingOnlyMetricsEnabled,
 
                 Power = _currentPower,
                 Wkg = _config.RiderWeightKg > 0 ? Math.Round(_currentPower / _config.RiderWeightKg, 1) : 0.0,
@@ -2069,7 +2080,7 @@ namespace HorizonCyclingBridge.Core
             {
                 if (_sessionManager.PointCount > 0 || _elevationTracker.TotalDistanceMeters > 0)
                 {
-                    var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp);
+                    var summary = _sessionManager.StopAndExport(ActivitiesDirectory, _elevationTracker.TotalDistanceMeters / 1000.0, _elevationTracker.ElevationGain, _config.RiderWeightKg, _config.Ftp, _config.CyclingOnlyMetricsEnabled, _config.MaxHeartRate, _config.RestingHeartRate);
                     if (!string.IsNullOrEmpty(summary.SavedFilePath))
                     {
                         Log($"[SESSION] Auto-saved on exit: {summary.SavedFilePath}");

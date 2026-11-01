@@ -775,5 +775,129 @@ namespace HorizonCycling.Tests
             // クリーンアップ
             try { Directory.Delete(tempDir, true); } catch { }
         }
+
+        [Fact]
+        public void SessionManager_CyclingOnlyMetrics_ExcludesNormalGameDriving()
+        {
+            var session = new SessionManager { CyclingOnlyMetricsEnabled = true };
+            session.Start();
+
+            // 自転車を使用せず通常のゲームとして60秒間走行 (Power=0, Cadence=0, HR=0, Speed=80km/h)
+            for (int i = 0; i < 60; i++)
+            {
+                session.UpdateMovingState(true, 1.0, 0.0, 80.0, 70.0, 0.0, 0.0);
+                session.AddTrackPoint(35.3606 + i * 0.0001, 138.7274 + i * 0.0001, 500.0, 80.0, 0.0, 0.0, 0.0);
+            }
+
+            // 自転車のみモード(ON)では消費カロリーもTSSも0になること
+            Assert.Equal(0.0, session.CurrentCaloriesKcal);
+            Assert.Equal(0.0, session.GetCurrentTss(200.0));
+            Assert.Equal(0.0, session.CurrentNormalizedPowerWatts);
+
+            // 従来モード(OFF)に切り替えると車速ベースのMETs推定カロリーが取得できること
+            session.CyclingOnlyMetricsEnabled = false;
+            Assert.True(session.CurrentCaloriesKcal > 10.0, $"Expected legacy calories > 10 kcal, got {session.CurrentCaloriesKcal}");
+
+            // 再び自転車のみモード(ON)に戻してエクスポート
+            session.CyclingOnlyMetricsEnabled = true;
+            string tempDir = Path.Combine(Path.GetTempPath(), "HorizonCyclingNonCycling_" + Guid.NewGuid().ToString("N"));
+            var summary = session.StopAndExport(tempDir, 1.33, 10.0, 70.0, 200.0, cyclingOnlyMetrics: true);
+
+            Assert.Equal(60.0, summary.MovingDuration.TotalSeconds, 1);
+            Assert.Equal(0.0, summary.CyclingDuration.TotalSeconds, 1);
+            Assert.Equal(0.0, summary.CaloriesKcal);
+            Assert.Equal(0.0, summary.Tss);
+            Assert.Equal(0.0, summary.AvgPowerWatts);
+
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+
+        [Fact]
+        public void SessionManager_CyclingOnlyMetrics_MixedSession_CountsOnlyCyclingPortion()
+        {
+            var session = new SessionManager { CyclingOnlyMetricsEnabled = true };
+            session.Start();
+
+            // 1. 前半30秒: コントローラーによる通常ゲーム走行 (Power=0, Cadence=0, HR=0, Speed=100km/h)
+            for (int i = 0; i < 30; i++)
+            {
+                session.UpdateMovingState(true, 1.0, 0.0, 100.0, 70.0, 0.0, 0.0);
+                session.AddTrackPoint(35.3606, 138.7274, 0, 0, 500.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, i * 0.02, isTeleport: true);
+            }
+
+            Assert.Equal(0.0, session.CurrentCaloriesKcal);
+            Assert.Equal(0.0, session.GetCurrentTss(200.0));
+
+            // 2. 後半30秒: 自転車での走行 (Power=200W, Cadence=85rpm, HR=145bpm, Speed=35km/h)
+            for (int i = 0; i < 30; i++)
+            {
+                session.UpdateMovingState(true, 1.0, 200.0, 35.0, 70.0, 85.0, 145.0);
+                session.AddTrackPoint(35.3650, 138.7300, 0, 0, 505.0, 35.0, 35.0, 200.0, 85.0, 145.0, 1.0, 0.6 + i * 0.01, isTeleport: true);
+            }
+
+            double cyclingOnlyCal = session.CurrentCaloriesKcal;
+            double cyclingOnlyNp = session.CurrentNormalizedPowerWatts;
+            double cyclingOnlyTss = session.GetCurrentTss(200.0);
+
+            // 30秒間 200W + 基礎代謝(70kg): (200*30)/1000 + 70*(30/3600) = 6.0 + 0.583 = 6.583 => 6.6 kcal
+            Assert.True(cyclingOnlyCal >= 6.0 && cyclingOnlyCal <= 7.5, $"Expected ~6.6 kcal, got {cyclingOnlyCal}");
+            Assert.Equal(200.0, cyclingOnlyNp, 1);
+            // 30秒間 FTP(200W) => TSS = (30/3600)*100 = 0.833 => 0.8
+            Assert.Equal(0.8, cyclingOnlyTss, 1);
+
+            // 従来モードに切り替えた場合は前半30秒の車速カロリーが加算され、0WポイントによりNPが低下すること
+            session.CyclingOnlyMetricsEnabled = false;
+            Assert.True(session.CurrentCaloriesKcal > cyclingOnlyCal + 3.0);
+            Assert.True(session.CurrentNormalizedPowerWatts < 190.0);
+
+            // 自転車のみモードでエクスポート
+            session.CyclingOnlyMetricsEnabled = true;
+            string tempDir = Path.Combine(Path.GetTempPath(), "HorizonCyclingMixed_" + Guid.NewGuid().ToString("N"));
+            var summary = session.StopAndExport(tempDir, 1.0, 5.0, 70.0, 200.0, cyclingOnlyMetrics: true);
+
+            Assert.Equal(60.0, summary.MovingDuration.TotalSeconds, 1);
+            Assert.Equal(30.0, summary.CyclingDuration.TotalSeconds, 1);
+            Assert.Equal(200.0, summary.AvgPowerWatts, 1);
+            Assert.Equal(200.0, summary.NormalizedPowerWatts, 1);
+            Assert.Equal(7.0, summary.CaloriesKcal);
+            Assert.Equal(0.8, summary.Tss);
+
+            // SessionHistoryManager で cyclingOnlyMetrics: true / false の動的再計算を検証
+            var historyCyclingOnly = SessionHistoryManager.GetHistoryList(tempDir, cyclingOnlyMetrics: true, riderWeightKg: 70.0, defaultFtp: 200.0);
+            Assert.Single(historyCyclingOnly);
+            Assert.Equal(200.0, historyCyclingOnly[0].AvgPowerWatts);
+            Assert.Equal(7.0, historyCyclingOnly[0].CaloriesKcal);
+            Assert.Equal(0.8, historyCyclingOnly[0].Tss);
+
+            var historyLegacy = SessionHistoryManager.GetHistoryList(tempDir, cyclingOnlyMetrics: false, riderWeightKg: 70.0, defaultFtp: 200.0);
+            Assert.Single(historyLegacy);
+            Assert.Equal(100.0, historyLegacy[0].AvgPowerWatts);
+            Assert.True(historyLegacy[0].CaloriesKcal > historyCyclingOnly[0].CaloriesKcal);
+
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+
+        [Fact]
+        public void SessionManager_CyclingOnlyMetrics_HeartRateOrCadenceOnly_CountsAsCycling()
+        {
+            // 1. 心拍計のみ (Power=0, Cadence=0, HR=155bpm)
+            var hrSession = new SessionManager { CyclingOnlyMetricsEnabled = true };
+            hrSession.Start();
+            for (int i = 0; i < 60; i++)
+            {
+                hrSession.UpdateMovingState(true, 1.0, 0.0, 25.0, 70.0, 0.0, 155.0, maxHeartRate: 190, restingHeartRate: 60);
+            }
+            Assert.True(hrSession.CurrentCaloriesKcal > 5.0, $"Expected HR-based calories > 5.0, got {hrSession.CurrentCaloriesKcal}");
+            Assert.True(hrSession.GetCurrentTss(200.0) > 0.5, $"Expected hrTSS > 0.5, got {hrSession.GetCurrentTss(200.0)}");
+
+            // 2. ケイデンスセンサーのみ (Power=0, Cadence=85rpm, HR=0)
+            var cadSession = new SessionManager { CyclingOnlyMetricsEnabled = true };
+            cadSession.Start();
+            for (int i = 0; i < 60; i++)
+            {
+                cadSession.UpdateMovingState(true, 1.0, 0.0, 25.0, 70.0, 85.0, 0.0);
+            }
+            Assert.True(cadSession.CurrentCaloriesKcal > 5.0, $"Expected Cadence-based calories > 5.0, got {cadSession.CurrentCaloriesKcal}");
+        }
     }
 }

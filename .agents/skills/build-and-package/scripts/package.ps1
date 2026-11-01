@@ -162,6 +162,7 @@ $defaultConfigJson = @'
   "RiderWeightKg": 70,
   "PedalBrakeEnabled": false,
   "FreerideOverlayEnabled": false,
+  "CyclingOnlyMetricsEnabled": true,
   "ProfileRecentDistanceM": 200,
   "Language": "ja",
   "MapOriginX": 0,

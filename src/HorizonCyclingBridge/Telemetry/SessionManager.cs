@@ -39,6 +39,7 @@ namespace HorizonCyclingBridge.Telemetry
         public DateTime EndTime { get; set; }
         public TimeSpan TotalDuration { get; set; }
         public TimeSpan MovingDuration { get; set; }
+        public TimeSpan CyclingDuration { get; set; }
         public TimeSpan Duration { get => MovingDuration; set => MovingDuration = value; } // 互換性維持
         public double DistanceKm { get; set; }
         public double ElevationGainMeters { get; set; }
@@ -66,17 +67,124 @@ namespace HorizonCyclingBridge.Telemetry
         private DateTime _sessionStartTime;
         private DateTime _lastRecordTime;
         private double _movingSeconds = 0.0;
-        private double _accumulatedCaloriesKcal = 0.0;
+        private double _cyclingSeconds = 0.0;
+        private double _accumulatedCyclingCaloriesKcal = 0.0;
+        private double _accumulatedLegacyCaloriesKcal = 0.0;
+        private double _accumulatedHrTss = 0.0;
         private bool _isManuallyPaused = false;
         private bool _isCurrentlyMoving = false;
 
-        // リアルタイム NP / TSS 算出用
+        // リアルタイム NP / TSS 算出用（従来モード：全走行ポイント）
         private readonly List<double> _rolling30s = new List<double>();
         private double _rollingSum = 0.0;
         private double _sumFourthPower = 0.0;
         private int _rollingCount = 0;
         private double _sumPower = 0.0;
         private int _powerCount = 0;
+
+        // リアルタイム NP / TSS 算出用（自転車のみモード：Power/Cadence/HRいずれか > 0 のポイント）
+        private readonly List<double> _cyclingRolling30s = new List<double>();
+        private double _cyclingRollingSum = 0.0;
+        private double _cyclingSumFourthPower = 0.0;
+        private int _cyclingRollingCount = 0;
+        private double _cyclingSumPower = 0.0;
+        private int _cyclingPowerCount = 0;
+
+        /// <summary>
+        /// 消費カロリー・TSS計算で自転車走行分（Power/Cadence/HeartRate > 0）のみを対象とするか
+        /// </summary>
+        public bool CyclingOnlyMetricsEnabled { get; set; } = true;
+
+        /// <summary>
+        /// 自転車として走行中であるか（パワー、ケイデンス、心拍数のいずれかが記録されているか）を判定
+        /// </summary>
+        public static bool IsCyclingActive(double powerWatts, double cadenceRpm, double heartRateBpm)
+        {
+            return powerWatts > 0.0 || cadenceRpm > 0.0 || heartRateBpm > 0.0;
+        }
+
+        /// <summary>
+        /// 1ステップ（deltaSeconds秒）あたりの消費カロリー (kcal) を算出
+        /// </summary>
+        public static double CalculateStepCaloriesKcal(
+            double deltaSeconds,
+            double powerWatts,
+            double cadenceRpm,
+            double heartRateBpm,
+            double speedKmh,
+            double riderWeightKg,
+            bool cyclingOnlyMetrics,
+            int maxHeartRate = 190,
+            int restingHeartRate = 60)
+        {
+            if (deltaSeconds <= 0.0) return 0.0;
+
+            double safeWeight = riderWeightKg > 0 ? riderWeightKg : 70.0;
+            double deltaHours = deltaSeconds / 3600.0;
+
+            if (powerWatts > 0.0)
+            {
+                // パワー(W)ベース計算:
+                // 機械的仕事量 Work(kJ) = Power(W) * deltaSeconds / 1000
+                // 人間の運動効率約24% (1 kcal ≈ 4.184 kJ) により Work(kJ) * 1.0 kcal
+                // 加えて体重に応じた安静時代謝(1.0 METs * weight * time)を加算
+                double workKj = (powerWatts * deltaSeconds) / 1000.0;
+                return (workKj * 1.0) + (safeWeight * deltaHours);
+            }
+
+            if (cyclingOnlyMetrics)
+            {
+                if (!IsCyclingActive(powerWatts, cadenceRpm, heartRateBpm))
+                {
+                    return 0.0;
+                }
+
+                if (heartRateBpm > 0.0)
+                {
+                    // 心拍予備率 (%HRR) に基づく METs 推定
+                    int safeMaxHr = maxHeartRate > 100 ? maxHeartRate : 190;
+                    int safeRestHr = (restingHeartRate > 30 && restingHeartRate < safeMaxHr) ? restingHeartRate : 60;
+                    double hrrRatio = Math.Clamp((heartRateBpm - safeRestHr) / (double)(safeMaxHr - safeRestHr), 0.0, 1.0);
+                    double mets = heartRateBpm <= safeRestHr ? 1.5 : (2.0 + hrrRatio * 8.0);
+                    return mets * safeWeight * deltaHours * 1.05;
+                }
+
+                if (cadenceRpm > 0.0)
+                {
+                    // ケイデンスに基づく METs 推定
+                    double mets = cadenceRpm < 60.0 ? 4.0 : (cadenceRpm < 80.0 ? 6.0 : 8.0);
+                    return mets * safeWeight * deltaHours * 1.05;
+                }
+
+                return 0.0;
+            }
+            else
+            {
+                if (speedKmh >= 2.0)
+                {
+                    // 従来方式：パワーゼロ時の車速ベース走行METs推定
+                    double mets = speedKmh < 15.0 ? 4.0 : (speedKmh < 22.0 ? 6.0 : (speedKmh < 28.0 ? 8.0 : 10.0));
+                    return mets * safeWeight * deltaHours * 1.05;
+                }
+                return 0.0;
+            }
+        }
+
+        /// <summary>
+        /// パワー未計測・心拍数のみ計測時の1ステップあたりの心拍ベースTSS (hrTSS) を算出
+        /// </summary>
+        public static double CalculateStepHrTss(
+            double deltaSeconds,
+            double heartRateBpm,
+            int maxHeartRate = 190,
+            int restingHeartRate = 60)
+        {
+            if (deltaSeconds <= 0.0 || heartRateBpm <= 0.0) return 0.0;
+            int safeMaxHr = maxHeartRate > 100 ? maxHeartRate : 190;
+            int safeRestHr = (restingHeartRate > 30 && restingHeartRate < safeMaxHr) ? restingHeartRate : 60;
+            double hrrRatio = Math.Clamp((heartRateBpm - safeRestHr) / (double)(safeMaxHr - safeRestHr), 0.0, 1.0);
+            return (deltaSeconds / 3600.0) * Math.Pow(hrrRatio, 2) * 100.0;
+        }
 
         /// <summary>
         /// 現在セッションのリアルタイム累積消費カロリー (kcal)
@@ -85,7 +193,11 @@ namespace HorizonCyclingBridge.Telemetry
         {
             get
             {
-                lock (_lock) return Math.Round(_accumulatedCaloriesKcal, 1);
+                lock (_lock)
+                {
+                    double cal = CyclingOnlyMetricsEnabled ? _accumulatedCyclingCaloriesKcal : _accumulatedLegacyCaloriesKcal;
+                    return Math.Round(cal, 1);
+                }
             }
         }
 
@@ -98,11 +210,22 @@ namespace HorizonCyclingBridge.Telemetry
             {
                 lock (_lock)
                 {
-                    if (_rollingCount > 0)
+                    if (CyclingOnlyMetricsEnabled)
                     {
-                        return Math.Round(Math.Pow(_sumFourthPower / _rollingCount, 0.25), 1);
+                        if (_cyclingRollingCount > 0)
+                        {
+                            return Math.Round(Math.Pow(_cyclingSumFourthPower / _cyclingRollingCount, 0.25), 1);
+                        }
+                        return _cyclingPowerCount > 0 ? Math.Round(_cyclingSumPower / _cyclingPowerCount, 1) : 0.0;
                     }
-                    return _powerCount > 0 ? Math.Round(_sumPower / _powerCount, 1) : 0.0;
+                    else
+                    {
+                        if (_rollingCount > 0)
+                        {
+                            return Math.Round(Math.Pow(_sumFourthPower / _rollingCount, 0.25), 1);
+                        }
+                        return _powerCount > 0 ? Math.Round(_sumPower / _powerCount, 1) : 0.0;
+                    }
                 }
             }
         }
@@ -129,11 +252,25 @@ namespace HorizonCyclingBridge.Telemetry
         {
             lock (_lock)
             {
-                if (ftp <= 0 || _movingSeconds <= 0) return 0.0;
-                double np = CurrentNormalizedPowerWatts;
-                if (np <= 0) return 0.0;
-                double tss = (_movingSeconds * Math.Pow(np, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0;
-                return Math.Round(tss, 1);
+                if (CyclingOnlyMetricsEnabled)
+                {
+                    if (_cyclingSeconds <= 0) return 0.0;
+                    double np = CurrentNormalizedPowerWatts;
+                    if (np > 0 && ftp > 0)
+                    {
+                        double tss = (_cyclingSeconds * Math.Pow(np, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0;
+                        return Math.Round(tss + _accumulatedHrTss, 1);
+                    }
+                    return Math.Round(_accumulatedHrTss, 1);
+                }
+                else
+                {
+                    if (ftp <= 0 || _movingSeconds <= 0) return 0.0;
+                    double np = CurrentNormalizedPowerWatts;
+                    if (np <= 0) return 0.0;
+                    double tss = (_movingSeconds * Math.Pow(np, 2)) / (Math.Pow(ftp, 2) * 3600.0) * 100.0;
+                    return Math.Round(tss, 1);
+                }
             }
         }
 
@@ -157,6 +294,17 @@ namespace HorizonCyclingBridge.Telemetry
                 lock (_lock)
                 {
                     return TimeSpan.FromSeconds(_movingSeconds);
+                }
+            }
+        }
+
+        public TimeSpan CyclingElapsedTime
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return TimeSpan.FromSeconds(_cyclingSeconds);
                 }
             }
         }
@@ -188,7 +336,10 @@ namespace HorizonCyclingBridge.Telemetry
                 _trackPoints.Clear();
                 _sessionStartTime = DateTime.UtcNow;
                 _movingSeconds = 0.0;
-                _accumulatedCaloriesKcal = 0.0;
+                _cyclingSeconds = 0.0;
+                _accumulatedCyclingCaloriesKcal = 0.0;
+                _accumulatedLegacyCaloriesKcal = 0.0;
+                _accumulatedHrTss = 0.0;
                 _lastRecordTime = DateTime.MinValue;
                 _isManuallyPaused = false;
                 _isCurrentlyMoving = false;
@@ -199,6 +350,13 @@ namespace HorizonCyclingBridge.Telemetry
                 _rollingCount = 0;
                 _sumPower = 0.0;
                 _powerCount = 0;
+
+                _cyclingRolling30s.Clear();
+                _cyclingRollingSum = 0.0;
+                _cyclingSumFourthPower = 0.0;
+                _cyclingRollingCount = 0;
+                _cyclingSumPower = 0.0;
+                _cyclingPowerCount = 0;
             }
         }
 
@@ -219,9 +377,18 @@ namespace HorizonCyclingBridge.Telemetry
         }
 
         /// <summary>
-        /// 走行状態の更新および移動時間・消費カロリーの積算
+        /// 走行状態の更新および移動時間・消費カロリーの積算（ケイデンス・心拍数対応）
         /// </summary>
-        public void UpdateMovingState(bool isMoving, double deltaSeconds, double powerWatts = 0.0, double speedKmh = 0.0, double riderWeightKg = 70.0)
+        public void UpdateMovingState(
+            bool isMoving,
+            double deltaSeconds,
+            double powerWatts,
+            double speedKmh,
+            double riderWeightKg,
+            double cadenceRpm,
+            double heartRateBpm,
+            int maxHeartRate = 190,
+            int restingHeartRate = 60)
         {
             lock (_lock)
             {
@@ -232,31 +399,40 @@ namespace HorizonCyclingBridge.Telemetry
                 }
 
                 _isCurrentlyMoving = isMoving;
-                if (isMoving && deltaSeconds > 0 && deltaSeconds < 2.0)
+                if (deltaSeconds > 0 && deltaSeconds < 2.0)
                 {
-                    _movingSeconds += deltaSeconds;
+                    bool isCycling = IsCyclingActive(powerWatts, cadenceRpm, heartRateBpm);
 
-                    // 体重連動カロリー計算 (kcal)
-                    double safeWeight = riderWeightKg > 0 ? riderWeightKg : 70.0;
-                    double deltaHours = deltaSeconds / 3600.0;
-
-                    if (powerWatts > 0)
+                    if (isMoving)
                     {
-                        // パワー(W)ベース計算:
-                        // 機械的仕事量 Work(kJ) = Power(W) * deltaSeconds / 1000
-                        // 人間の運動効率約24% (1 kcal ≈ 4.184 kJ) により Work(kJ) * 1.0 kcal
-                        // 加えて体重に応じた安静時代謝(1.0 METs * weight * time)を加算
-                        double workKj = (powerWatts * deltaSeconds) / 1000.0;
-                        _accumulatedCaloriesKcal += (workKj * 1.0) + (safeWeight * deltaHours);
+                        _movingSeconds += deltaSeconds;
+                        _accumulatedLegacyCaloriesKcal += CalculateStepCaloriesKcal(
+                            deltaSeconds, powerWatts, cadenceRpm, heartRateBpm, speedKmh, riderWeightKg,
+                            cyclingOnlyMetrics: false, maxHeartRate, restingHeartRate);
                     }
-                    else if (speedKmh >= 2.0)
+
+                    if (isCycling && (isMoving || isCycling))
                     {
-                        // パワーゼロ時の走行METs推定（下り坂・惰性走行）
-                        double mets = speedKmh < 15.0 ? 4.0 : (speedKmh < 22.0 ? 6.0 : (speedKmh < 28.0 ? 8.0 : 10.0));
-                        _accumulatedCaloriesKcal += mets * safeWeight * deltaHours * 1.05;
+                        _cyclingSeconds += deltaSeconds;
+                        _accumulatedCyclingCaloriesKcal += CalculateStepCaloriesKcal(
+                            deltaSeconds, powerWatts, cadenceRpm, heartRateBpm, speedKmh, riderWeightKg,
+                            cyclingOnlyMetrics: true, maxHeartRate, restingHeartRate);
+
+                        if (powerWatts <= 0.0 && heartRateBpm > 0.0)
+                        {
+                            _accumulatedHrTss += CalculateStepHrTss(deltaSeconds, heartRateBpm, maxHeartRate, restingHeartRate);
+                        }
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 走行状態の更新および移動時間・消費カロリーの積算
+        /// </summary>
+        public void UpdateMovingState(bool isMoving, double deltaSeconds, double powerWatts = 0.0, double speedKmh = 0.0, double riderWeightKg = 70.0)
+        {
+            UpdateMovingState(isMoving, deltaSeconds, powerWatts, speedKmh, riderWeightKg, 0.0, 0.0);
         }
 
         /// <summary>
@@ -264,7 +440,7 @@ namespace HorizonCyclingBridge.Telemetry
         /// </summary>
         public void UpdateMovingState(bool isMoving, double deltaSeconds)
         {
-            UpdateMovingState(isMoving, deltaSeconds, 0.0, 0.0, 70.0);
+            UpdateMovingState(isMoving, deltaSeconds, 0.0, 0.0, 70.0, 0.0, 0.0);
         }
 
         /// <summary>
@@ -320,7 +496,7 @@ namespace HorizonCyclingBridge.Telemetry
                     IsTeleport = isTeleport
                 });
 
-                // リアルタイム NP / TSS 算出用のローリング値更新
+                // 1. 従来モード用ローリング値更新（全ポイント）
                 _sumPower += power;
                 _powerCount++;
                 _rolling30s.Add(power);
@@ -336,6 +512,26 @@ namespace HorizonCyclingBridge.Telemetry
                     _sumFourthPower += Math.Pow(rollAvg, 4);
                     _rollingCount++;
                 }
+
+                // 2. 自転車のみモード用ローリング値更新（Power/Cadence/HRいずれか > 0 のみ）
+                if (IsCyclingActive(power, cadence, heartRate))
+                {
+                    _cyclingSumPower += power;
+                    _cyclingPowerCount++;
+                    _cyclingRolling30s.Add(power);
+                    _cyclingRollingSum += power;
+                    if (_cyclingRolling30s.Count > 30)
+                    {
+                        _cyclingRollingSum -= _cyclingRolling30s[0];
+                        _cyclingRolling30s.RemoveAt(0);
+                    }
+                    if (_cyclingRolling30s.Count >= 10)
+                    {
+                        double cRollAvg = _cyclingRollingSum / _cyclingRolling30s.Count;
+                        _cyclingSumFourthPower += Math.Pow(cRollAvg, 4);
+                        _cyclingRollingCount++;
+                    }
+                }
             }
         }
 
@@ -347,10 +543,19 @@ namespace HorizonCyclingBridge.Telemetry
             AddTrackPoint(lat, lon, 0, 0, ele, speedKmh, targetSpeedKmh, power, cadence, heartRate, grade, distKm);
         }
 
-        public SessionSummary StopAndExport(string outputDirectory, double totalDistanceKm, double elevationGainM, double riderWeightKg = 70.0, double ftp = 200.0)
+        public SessionSummary StopAndExport(
+            string outputDirectory,
+            double totalDistanceKm,
+            double elevationGainM,
+            double riderWeightKg = 70.0,
+            double ftp = 200.0,
+            bool? cyclingOnlyMetrics = null,
+            int maxHeartRate = 190,
+            int restingHeartRate = 60)
         {
             lock (_lock)
             {
+                bool useCyclingOnly = cyclingOnlyMetrics ?? CyclingOnlyMetricsEnabled;
                 DateTime endTime = DateTime.UtcNow;
                 var summary = new SessionSummary
                 {
@@ -358,6 +563,7 @@ namespace HorizonCyclingBridge.Telemetry
                     EndTime = endTime,
                     TotalDuration = _sessionStartTime != DateTime.MinValue ? (endTime - _sessionStartTime) : TimeSpan.Zero,
                     MovingDuration = TimeSpan.FromSeconds(_movingSeconds),
+                    CyclingDuration = TimeSpan.FromSeconds(_cyclingSeconds),
                     DistanceKm = totalDistanceKm,
                     ElevationGainMeters = elevationGainM,
                 };
@@ -377,24 +583,33 @@ namespace HorizonCyclingBridge.Telemetry
 
                 if (_trackPoints.Count > 0)
                 {
-                    double sumPower = 0;
+                    double sumPowerAll = 0;
+                    double sumPowerCycling = 0;
+                    int cyclingPointCount = 0;
                     double maxPower = 0;
                     double maxSpeed = 0;
                     double sumCadence = 0;
                     int cadenceCount = 0;
                     double sumHeartRate = 0;
                     int hrCount = 0;
-                    double maxHeartRate = 0;
+                    double maxHrRecorded = 0;
 
-                    // NP (Normalized Power) 計算用 (30s ローリング平均の4乗平均の4乗根)
-                    List<double> rolling30s = new List<double>();
-                    double sumFourthPower = 0;
-                    int rollingCount = 0;
+                    List<double> rolling30sAll = new List<double>();
+                    double sumFourthPowerAll = 0;
+                    int rollingCountAll = 0;
+
+                    List<double> rolling30sCycling = new List<double>();
+                    double sumFourthPowerCycling = 0;
+                    int rollingCountCycling = 0;
+
+                    double safeWeight = riderWeightKg > 0 ? riderWeightKg : 70.0;
+                    double pointsCyclingCalories = 0.0;
+                    double pointsHrTss = 0.0;
 
                     for (int i = 0; i < _trackPoints.Count; i++)
                     {
                         var pt = _trackPoints[i];
-                        sumPower += pt.Power;
+                        sumPowerAll += pt.Power;
                         if (pt.Power > maxPower) maxPower = pt.Power;
                         if (pt.SpeedKmh > maxSpeed) maxSpeed = pt.SpeedKmh;
                         if (pt.Cadence > 0)
@@ -406,61 +621,135 @@ namespace HorizonCyclingBridge.Telemetry
                         {
                             sumHeartRate += pt.HeartRate;
                             hrCount++;
-                            if (pt.HeartRate > maxHeartRate) maxHeartRate = pt.HeartRate;
+                            if (pt.HeartRate > maxHrRecorded) maxHrRecorded = pt.HeartRate;
                         }
 
-                        // 30秒ローリング平均
-                        rolling30s.Add(pt.Power);
-                        if (rolling30s.Count > 30) rolling30s.RemoveAt(0);
-
-                        if (rolling30s.Count >= 10)
+                        // 全ポイント30秒ローリング平均
+                        rolling30sAll.Add(pt.Power);
+                        if (rolling30sAll.Count > 30) rolling30sAll.RemoveAt(0);
+                        if (rolling30sAll.Count >= 10)
                         {
                             double rollAvg = 0;
-                            for (int r = 0; r < rolling30s.Count; r++) rollAvg += rolling30s[r];
-                            rollAvg /= rolling30s.Count;
-                            sumFourthPower += Math.Pow(rollAvg, 4);
-                            rollingCount++;
+                            for (int r = 0; r < rolling30sAll.Count; r++) rollAvg += rolling30sAll[r];
+                            rollAvg /= rolling30sAll.Count;
+                            sumFourthPowerAll += Math.Pow(rollAvg, 4);
+                            rollingCountAll++;
+                        }
+
+                        // 自転車アクティブポイントのみの集計
+                        if (IsCyclingActive(pt.Power, pt.Cadence, pt.HeartRate))
+                        {
+                            sumPowerCycling += pt.Power;
+                            cyclingPointCount++;
+
+                            rolling30sCycling.Add(pt.Power);
+                            if (rolling30sCycling.Count > 30) rolling30sCycling.RemoveAt(0);
+                            if (rolling30sCycling.Count >= 10)
+                            {
+                                double cRollAvg = 0;
+                                for (int r = 0; r < rolling30sCycling.Count; r++) cRollAvg += rolling30sCycling[r];
+                                cRollAvg /= rolling30sCycling.Count;
+                                sumFourthPowerCycling += Math.Pow(cRollAvg, 4);
+                                rollingCountCycling++;
+                            }
+
+                            pointsCyclingCalories += CalculateStepCaloriesKcal(
+                                1.0, pt.Power, pt.Cadence, pt.HeartRate, pt.SpeedKmh, safeWeight,
+                                cyclingOnlyMetrics: true, maxHeartRate, restingHeartRate);
+                            if (pt.Power <= 0.0 && pt.HeartRate > 0.0)
+                            {
+                                pointsHrTss += CalculateStepHrTss(1.0, pt.HeartRate, maxHeartRate, restingHeartRate);
+                            }
                         }
                     }
 
-                    summary.AvgPowerWatts = sumPower / _trackPoints.Count;
                     summary.MaxPowerWatts = maxPower;
                     summary.MaxSpeedKmh = maxSpeed;
                     summary.AvgCadence = cadenceCount > 0 ? (sumCadence / cadenceCount) : 0;
                     summary.AvgHeartRate = hrCount > 0 ? (sumHeartRate / hrCount) : 0;
-                    summary.MaxHeartRate = maxHeartRate;
+                    summary.MaxHeartRate = maxHrRecorded;
                     summary.AvgSpeedKmh = summary.MovingDuration.TotalHours > 0 ? (totalDistanceKm / summary.MovingDuration.TotalHours) : 0;
-
-                    if (rollingCount > 0)
-                    {
-                        summary.NormalizedPowerWatts = Math.Round(Math.Pow(sumFourthPower / rollingCount, 0.25));
-                    }
-                    else
-                    {
-                        summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
-                    }
-
-                    // FTP, IF, TSS 算出
                     summary.Ftp = ftp > 0 ? ftp : 200.0;
-                    if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
+
+                    double effectiveCyclingSeconds = _cyclingSeconds;
+                    if (effectiveCyclingSeconds <= 0.0 && cyclingPointCount > 0)
                     {
-                        summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
-                        if (summary.MovingDuration.TotalSeconds > 0)
+                        effectiveCyclingSeconds = _movingSeconds > 0.0
+                            ? _movingSeconds * ((double)cyclingPointCount / _trackPoints.Count)
+                            : cyclingPointCount;
+                    }
+                    summary.CyclingDuration = TimeSpan.FromSeconds(effectiveCyclingSeconds);
+
+                    if (useCyclingOnly)
+                    {
+                        summary.AvgPowerWatts = cyclingPointCount > 0 ? (sumPowerCycling / cyclingPointCount) : 0.0;
+                        if (rollingCountCycling > 0)
                         {
-                            summary.Tss = Math.Round((summary.MovingDuration.TotalSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0, 1);
+                            summary.NormalizedPowerWatts = Math.Round(Math.Pow(sumFourthPowerCycling / rollingCountCycling, 0.25));
+                        }
+                        else
+                        {
+                            summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
+                        }
+
+                        double hrTssToAdd = _accumulatedHrTss > 0.0 ? _accumulatedHrTss : pointsHrTss;
+                        if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
+                        {
+                            summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
+                            if (effectiveCyclingSeconds > 0)
+                            {
+                                double powerTss = (effectiveCyclingSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0;
+                                summary.Tss = Math.Round(powerTss + hrTssToAdd, 1);
+                            }
+                        }
+                        else if (hrTssToAdd > 0.0)
+                        {
+                            summary.Tss = Math.Round(hrTssToAdd, 1);
+                        }
+
+                        if (_accumulatedCyclingCaloriesKcal > 0.0)
+                        {
+                            summary.CaloriesKcal = Math.Round(_accumulatedCyclingCaloriesKcal, 0);
+                        }
+                        else if (cyclingPointCount > 0)
+                        {
+                            summary.CaloriesKcal = Math.Round(pointsCyclingCalories, 0);
+                        }
+                        else
+                        {
+                            summary.CaloriesKcal = 0.0;
                         }
                     }
-
-                    // 体重連動カロリー計算: リアルタイム積算値がある場合はそれを採用、なければ仕事量＋体重安静代謝から算出
-                    double safeWeight = riderWeightKg > 0 ? riderWeightKg : 70.0;
-                    if (_accumulatedCaloriesKcal > 0)
-                    {
-                        summary.CaloriesKcal = Math.Round(_accumulatedCaloriesKcal, 0);
-                    }
                     else
                     {
-                        double workKj = (summary.AvgPowerWatts * summary.MovingDuration.TotalSeconds) / 1000.0;
-                        summary.CaloriesKcal = Math.Round(workKj * 1.0 + (safeWeight * summary.MovingDuration.TotalHours), 0);
+                        summary.AvgPowerWatts = sumPowerAll / _trackPoints.Count;
+                        if (rollingCountAll > 0)
+                        {
+                            summary.NormalizedPowerWatts = Math.Round(Math.Pow(sumFourthPowerAll / rollingCountAll, 0.25));
+                        }
+                        else
+                        {
+                            summary.NormalizedPowerWatts = Math.Round(summary.AvgPowerWatts);
+                        }
+
+                        if (summary.NormalizedPowerWatts > 0 && summary.Ftp > 0)
+                        {
+                            summary.IntensityFactor = Math.Round(summary.NormalizedPowerWatts / summary.Ftp, 2);
+                            if (summary.MovingDuration.TotalSeconds > 0)
+                            {
+                                summary.Tss = Math.Round((summary.MovingDuration.TotalSeconds * Math.Pow(summary.NormalizedPowerWatts, 2)) / (Math.Pow(summary.Ftp, 2) * 3600.0) * 100.0, 1);
+                            }
+                        }
+
+                        if (_accumulatedLegacyCaloriesKcal > 0)
+                        {
+                            summary.CaloriesKcal = Math.Round(_accumulatedLegacyCaloriesKcal, 0);
+                        }
+                        else
+                        {
+                            double workKj = (summary.AvgPowerWatts * summary.MovingDuration.TotalSeconds) / 1000.0;
+                            summary.CaloriesKcal = Math.Round(workKj * 1.0 + (safeWeight * summary.MovingDuration.TotalHours), 0);
+                        }
                     }
 
                     Directory.CreateDirectory(outputDirectory);
@@ -577,6 +866,7 @@ namespace HorizonCyclingBridge.Telemetry
                 {
                     totalDurationSec = summary.TotalDuration.TotalSeconds,
                     movingDurationSec = summary.MovingDuration.TotalSeconds,
+                    cyclingDurationSec = summary.CyclingDuration.TotalSeconds,
                     distanceKm = Math.Round(summary.DistanceKm, 2),
                     elevationGainM = Math.Round(summary.ElevationGainMeters, 1),
                     avgSpeedKmh = Math.Round(summary.AvgSpeedKmh, 1),
