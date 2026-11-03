@@ -25,7 +25,7 @@ class SessionHistoryController {
       if (savedMode === 'time' || savedMode === 'distance') {
         this.chartAxisMode = savedMode;
       }
-    } catch (e) {}
+    } catch (e) { }
     this.btnHistAxisDist = null;
     this.btnHistAxisTime = null;
     this.maxSessionSec = 0;
@@ -138,7 +138,7 @@ class SessionHistoryController {
       this.btnDeleteSelectedSession.addEventListener('click', () => {
         if (!this.selectedSession) return;
         const isEn = window.i18n && window.i18n.getLanguage() === 'en';
-        const msg = isEn 
+        const msg = isEn
           ? `Delete selected activity log (${this.selectedSession.FileName})?`
           : `選択中の走行ログ (${this.selectedSession.FileName}) を削除しますか？`;
         if (confirm(msg)) {
@@ -153,6 +153,17 @@ class SessionHistoryController {
 
     // Chart.js チャート初期化
     this.initChart();
+
+    // 詳細表示モード (標準 / 拡張) 切替
+    this.historyContainer = document.getElementById('historyContainer');
+    this.btnToggleHistoryWide = document.getElementById('btnToggleHistoryWide');
+    this.viewMode = localStorage.getItem('horizon_history_view_mode') === 'wide' ? 'wide' : 'normal';
+    if (this.btnToggleHistoryWide) {
+      this.btnToggleHistoryWide.addEventListener('click', () => {
+        this.setViewMode(this.viewMode === 'wide' ? 'normal' : 'wide');
+      });
+    }
+    this.applyViewMode(false);
 
     // ルート全体表示ボタン
     const btnFitRoute = document.getElementById('btnFitHistoryRoute');
@@ -188,6 +199,7 @@ class SessionHistoryController {
     this.updateAxisButtons();
 
     window.addEventListener('languageChanged', () => {
+      this.updateViewModeButton();
       this.updateFollowButton();
       this.updateChartLanguage();
       if (this.historyList) {
@@ -207,12 +219,50 @@ class SessionHistoryController {
     this.refreshList();
   }
 
+  setViewMode(mode) {
+    const next = mode === 'wide' ? 'wide' : 'normal';
+    if (this.viewMode === next) return;
+    this.viewMode = next;
+    localStorage.setItem('horizon_history_view_mode', next);
+    this.applyViewMode(true);
+  }
+
+  applyViewMode(resize) {
+    if (this.historyContainer) {
+      this.historyContainer.classList.toggle('history-wide', this.viewMode === 'wide');
+    }
+    this.updateViewModeButton();
+    if (resize) {
+      // レイアウト確定後に地図・グラフのサイズを再計算
+      requestAnimationFrame(() => {
+        if (this.map) {
+          this.map.invalidateSize();
+          if (this.trackPolyline && this.followPoint !== false) this.fitRouteBounds();
+        }
+        if (this.chart) this.chart.resize();
+      });
+    }
+  }
+
+  updateViewModeButton() {
+    if (!this.btnToggleHistoryWide) return;
+    const isWide = this.viewMode === 'wide';
+    const key = isWide ? 'history.normalModeBtn' : 'history.wideModeBtn';
+    const fallback = isWide ? '⤡ 標準表示' : '⤢ 拡張表示';
+    const t = window.i18n && window.i18n.t ? window.i18n.t(key) : null;
+    this.btnToggleHistoryWide.textContent = t && t !== key ? t : fallback;
+    const tkey = key + 'Title';
+    const tt = window.i18n && window.i18n.t ? window.i18n.t(tkey) : null;
+    if (tt && tt !== tkey) this.btnToggleHistoryWide.title = tt;
+    this.btnToggleHistoryWide.setAttribute('aria-pressed', String(isWide));
+  }
+
   setChartAxisMode(mode) {
     if (this.chartAxisMode === mode) return;
     this.chartAxisMode = mode;
     try {
       localStorage.setItem('horizon_history_axis_mode', mode);
-    } catch (e) {}
+    } catch (e) { }
     this.updateAxisButtons();
     if (this.currentPoints && this.currentPoints.length > 0) {
       this.renderChartData(this.currentPoints);
@@ -804,8 +854,8 @@ class SessionHistoryController {
       const movingTimeStr = this.formatSeconds(item.MovingDurationSec);
       const isEn = window.i18n && window.i18n.getLanguage() === 'en';
 
-      const itemTss = typeof item.Tss === 'number' && item.Tss > 0 
-        ? item.Tss 
+      const itemTss = typeof item.Tss === 'number' && item.Tss > 0
+        ? item.Tss
         : (item.MovingDurationSec > 0 && (item.NormalizedPowerWatts > 0 || item.AvgPowerWatts > 0)
           ? ((item.MovingDurationSec * Math.pow(item.NormalizedPowerWatts || item.AvgPowerWatts, 2)) / (Math.pow(item.Ftp || 200, 2) * 3600)) * 100
           : 0);

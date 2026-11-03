@@ -530,11 +530,13 @@ body.dark-theme {
   gap: 4px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none; /* Firefox */
+  scrollbar-width: none;
+  /* Firefox */
 }
 
 .pane-tabs::-webkit-scrollbar {
-  display: none; /* Chrome / Safari */
+  display: none;
+  /* Chrome / Safari */
 }
 
 .tab-btn {
@@ -941,18 +943,23 @@ body.dark-theme {
     gap: 16px;
     padding: 10px 20px;
   }
+
   .profile-stats-left {
     gap: 18px;
   }
+
   .stat-label {
     font-size: 10.5px;
   }
+
   .stat-value {
     font-size: 18px;
   }
+
   .stat-value span {
     font-size: 11.5px !important;
   }
+
   .profile-toggle-btn {
     font-size: 12px;
     padding: 6px 12px;
@@ -1767,6 +1774,28 @@ body.dark-theme {
   font-size: 10px;
   color: var(--text-muted);
   font-family: var(--font-mono);
+}
+
+/* 拡張表示モード: 一覧を隠し、詳細を画面全幅で表示 */
+.history-container.history-wide .history-sidebar {
+  display: none;
+}
+
+.history-container.history-wide .history-detail {
+  padding: 18px 32px;
+}
+
+.history-container.history-wide .history-stats-grid {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.history-container.history-wide .history-chart-wrapper {
+  flex: 1.4;
+  min-height: 360px;
+}
+
+.history-container.history-wide .history-chart-box {
+  height: clamp(360px, 42vh, 720px);
 }
 
 /* History Views (Map & Chart) - 大画面適応・可変高さレイアウト */

@@ -421,7 +421,7 @@
 
         <!-- TAB 4: Session History Viewer -->
         <div id="tabHistory" class="tab-content">
-          <div class="history-container">
+          <div class="history-container" id="historyContainer">
             <!-- 左ペイン: セッション履歴リスト -->
             <div class="history-sidebar">
               <div class="history-sidebar-header">
@@ -455,6 +455,7 @@
                     <span id="histSessionIdBadge" class="hist-badge">ID: 20260928_210530</span>
                   </div>
                   <div class="history-header-actions">
+                    <button id="btnToggleHistoryWide" class="btn-action-small"  title="詳細を画面全体に拡張表示">⤢ 拡張表示</button>
                     <button id="btnOpenSelectedGpx" class="btn-action-small" data-i18n="history.openGpxBtn">📤
                       GPXを開く</button>
                     <button id="btnDeleteSelectedSession" class="btn-action-small btn-danger"
