@@ -23,6 +23,37 @@ namespace HorizonCyclingBridge.Telemetry
         public double Grade { get; set; }
         public double DistanceKm { get; set; }
         public bool IsTeleport { get; set; } = false;
+
+        /// <summary>ワークアウト実行中の目標パワー (W)。非実行時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public double? WorkoutTargetPower { get; set; }
+
+        /// <summary>ワークアウト実行中のブロック番号。非実行時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? WorkoutSegmentIndex { get; set; }
+    }
+
+    /// <summary>ワークアウト内ブロック別の記録結果</summary>
+    public class WorkoutSegmentRecord
+    {
+        public int Index { get; set; }
+        public string Type { get; set; } = "Steady";
+        public int StartSec { get; set; }
+        public int DurationSec { get; set; }
+        public double TargetWatts { get; set; }
+        public double AvgWatts { get; set; }
+    }
+
+    /// <summary>走行セッションに紐づくワークアウト記録</summary>
+    public class WorkoutRecord
+    {
+        public string Title { get; set; } = "";
+        public double Ftp { get; set; }
+        public int PlannedDurationSec { get; set; }
+        public int ActualDurationSec { get; set; }
+        public bool Completed { get; set; }
+        public double ComplianceTimeInTargetPct { get; set; }
+        public List<WorkoutSegmentRecord> Segments { get; set; } = new List<WorkoutSegmentRecord>();
     }
 
     public enum SessionState
@@ -68,6 +99,7 @@ namespace HorizonCyclingBridge.Telemetry
         public double LegacyCaloriesKcal { get; set; }
         public string SavedFilePath { get; set; } = "";
         public string SavedJsonPath { get; set; } = "";
+        public WorkoutRecord? Workout { get; set; }
     }
 
     public class SessionManager
@@ -339,6 +371,101 @@ namespace HorizonCyclingBridge.Telemetry
             }
         }
 
+        // ワークアウト記録用コンテキスト
+        private HorizonCyclingBridge.Workout.WorkoutDefinition? _workoutDef;
+        private double _workoutFtp = 200.0;
+        private bool _workoutCompleted = false;
+        private double? _pendingWorkoutTarget;
+        private int? _pendingWorkoutSegment;
+
+        /// <summary>ワークアウト開始を登録する (セッション開始前後どちらでも可)</summary>
+        public void BeginWorkoutRecord(HorizonCyclingBridge.Workout.WorkoutDefinition def, double ftp)
+        {
+            lock (_lock)
+            {
+                _workoutDef = def;
+                _workoutFtp = ftp > 0 ? ftp : 200.0;
+                _workoutCompleted = false;
+            }
+        }
+
+        /// <summary>ワークアウト完了を記録する</summary>
+        public void MarkWorkoutCompleted()
+        {
+            lock (_lock) { _workoutCompleted = true; }
+        }
+
+        /// <summary>次回 AddTrackPoint に付与するワークアウト目標を設定 (null でクリア)</summary>
+        public void SetWorkoutPointContext(double? targetWatts, int? segmentIndex)
+        {
+            lock (_lock)
+            {
+                _pendingWorkoutTarget = targetWatts;
+                _pendingWorkoutSegment = segmentIndex;
+            }
+        }
+
+        /// <summary>トラックポイントからワークアウト記録を集計する。ワークアウトポイントがなければ null</summary>
+        public static WorkoutRecord? BuildWorkoutRecord(
+            HorizonCyclingBridge.Workout.WorkoutDefinition? def,
+            double ftp,
+            bool completed,
+            IReadOnlyList<TrackPoint> points,
+            double tolerancePct = 0.05)
+        {
+            if (def == null) return null;
+
+            var wPoints = new List<TrackPoint>();
+            foreach (var p in points)
+            {
+                if (p.WorkoutSegmentIndex.HasValue && p.WorkoutTargetPower.HasValue) wPoints.Add(p);
+            }
+            if (wPoints.Count == 0) return null;
+
+            var rec = new WorkoutRecord
+            {
+                Title = def.Title,
+                Ftp = ftp,
+                PlannedDurationSec = def.TotalDurationSec,
+                ActualDurationSec = (int)Math.Round(Math.Max(0, (wPoints[wPoints.Count - 1].Timestamp - wPoints[0].Timestamp).TotalSeconds)),
+                Completed = completed
+            };
+
+            int inTarget = 0;
+            int evaluated = 0;
+            foreach (var p in wPoints)
+            {
+                double t = p.WorkoutTargetPower!.Value;
+                if (t <= 0) continue;
+                evaluated++;
+                if (Math.Abs(p.Power - t) <= t * tolerancePct) inTarget++;
+            }
+            rec.ComplianceTimeInTargetPct = evaluated > 0 ? Math.Round(inTarget * 100.0 / evaluated, 1) : 0.0;
+
+            foreach (var seg in def.Segments)
+            {
+                double sumP = 0, sumT = 0; int n = 0;
+                foreach (var p in wPoints)
+                {
+                    if (p.WorkoutSegmentIndex == seg.SegmentIndex)
+                    {
+                        sumP += p.Power; sumT += p.WorkoutTargetPower!.Value; n++;
+                    }
+                }
+                if (n == 0) continue; // 未実施ブロックは出力しない
+                rec.Segments.Add(new WorkoutSegmentRecord
+                {
+                    Index = seg.SegmentIndex,
+                    Type = seg.SegmentType,
+                    StartSec = seg.StartSec,
+                    DurationSec = seg.DurationSec,
+                    TargetWatts = Math.Round(sumT / n, 0),
+                    AvgWatts = Math.Round(sumP / n, 0)
+                });
+            }
+            return rec;
+        }
+
         public void Start()
         {
             lock (_lock)
@@ -498,7 +625,9 @@ namespace HorizonCyclingBridge.Telemetry
                     HeartRate = heartRate,
                     Grade = grade,
                     DistanceKm = distKm,
-                    IsTeleport = isTeleport
+                    IsTeleport = isTeleport,
+                    WorkoutTargetPower = _pendingWorkoutTarget,
+                    WorkoutSegmentIndex = _pendingWorkoutSegment
                 });
 
                 // 1. 従来モード用ローリング値更新（全ポイント）
@@ -770,6 +899,12 @@ namespace HorizonCyclingBridge.Telemetry
                         summary.CaloriesKcal = summary.LegacyCaloriesKcal;
                     }
 
+                    summary.Workout = BuildWorkoutRecord(_workoutDef, _workoutFtp, _workoutCompleted, _trackPoints);
+                    _workoutDef = null;
+                    _workoutCompleted = false;
+                    _pendingWorkoutTarget = null;
+                    _pendingWorkoutSegment = null;
+
                     Directory.CreateDirectory(outputDirectory);
                     string timeStampStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
                     string gpxPath = Path.Combine(outputDirectory, $"HorizonCycling_{timeStampStr}.gpx");
@@ -910,12 +1045,23 @@ namespace HorizonCyclingBridge.Telemetry
                     legacyTss = Math.Round(summary.LegacyTss, 1),
                     legacyCaloriesKcal = Math.Round(summary.LegacyCaloriesKcal, 0)
                 },
+                workout = summary.Workout == null ? null : new
+                {
+                    title = summary.Workout.Title,
+                    ftp = Math.Round(summary.Workout.Ftp, 0),
+                    plannedDurationSec = summary.Workout.PlannedDurationSec,
+                    actualDurationSec = summary.Workout.ActualDurationSec,
+                    completed = summary.Workout.Completed,
+                    complianceTimeInTargetPct = summary.Workout.ComplianceTimeInTargetPct,
+                    segments = summary.Workout.Segments
+                },
                 points = points
             };
 
             var options = new JsonSerializerOptions
             {
-                WriteIndented = false
+                WriteIndented = false,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
             };
 
             string json = JsonSerializer.Serialize(data, options);

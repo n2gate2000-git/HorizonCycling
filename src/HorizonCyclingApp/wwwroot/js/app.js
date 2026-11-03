@@ -1247,7 +1247,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const ifVal = (s.IntensityFactor || 0).toFixed(2);
       profTss.title = `TSS: ${tssVal.toFixed(1)} | NP: ${npVal}W | IF: ${ifVal}`;
     }
-    elevationChart.update(s.ElevationMeters, s.TotalDistanceKm, s.CarSpeedKmh, s.TargetSpeedKmh, s.Power, s.HeartRate);
+    const wkTarget = (s.IsWorkoutActive && s.Workout && s.Workout.State === 'Running') ? (s.Workout.TargetWatts || 0) : 0;
+    elevationChart.update(s.ElevationMeters, s.TotalDistanceKm, s.CarSpeedKmh, s.TargetSpeedKmh, s.Power, s.HeartRate, wkTarget);
 
     // 9. ステータスインジケーター
     bleDot.className = `status-dot ${s.IsBleConnected ? 'connected' : 'disconnected'}`;

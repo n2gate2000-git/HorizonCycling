@@ -3455,3 +3455,59 @@ body.dark-theme {
   color: var(--text-muted);
   opacity: 0.7;
 }
+/* ===== ワークアウト記録 (走行履歴) ===== */
+.h-card-workout {
+  margin: 4px 0 2px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e879f9;
+  background: rgba(232, 121, 249, 0.12);
+  border: 1px solid rgba(232, 121, 249, 0.3);
+  border-radius: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-workout-section {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+.history-workout-section.hidden { display: none; }
+.hist-workout-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.hist-workout-title { font-weight: 700; color: #e879f9; }
+.hist-workout-status { font-size: 12px; color: #cbd5e1; }
+.hist-workout-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.hist-workout-stats .lbl { display: block; font-size: 10px; color: #94a3b8; }
+.hist-workout-stats .val { font-family: 'Roboto Mono', monospace; font-size: 15px; font-weight: 700; }
+.hist-workout-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'Roboto Mono', monospace;
+  font-size: 11px;
+}
+.hist-workout-table th,
+.hist-workout-table td {
+  padding: 3px 8px;
+  text-align: right;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.hist-workout-table th:nth-child(2),
+.hist-workout-table td:nth-child(2) { text-align: left; }
+.hist-workout-table th { color: #94a3b8; font-weight: 600; }
+.hist-workout-table .wk-ok { color: #22c55e; }
+.hist-workout-table .wk-ng { color: #f97316; }

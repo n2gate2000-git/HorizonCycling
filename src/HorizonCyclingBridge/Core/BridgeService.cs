@@ -213,6 +213,7 @@ namespace HorizonCyclingBridge.Core
             _workoutEngine.OnWorkoutCompleted += () =>
             {
                 Log("[WORKOUT] 🎉 ワークアウト完了！お疲れ様でした！");
+                _sessionManager.MarkWorkoutCompleted();
             };
             _workoutEngine.OnRampTestCompleted += (res) =>
             {
@@ -843,6 +844,7 @@ namespace HorizonCyclingBridge.Core
             }
 
             _workoutEngine.Start(def, _config.Ftp);
+            _sessionManager.BeginWorkoutRecord(def, _config.Ftp);
             ResetWorkoutClock();
             bool isVirtual = _config.PowerSourceType == SensorType.CyclingPower || _ftmsClient == null || !_ftmsClient.IsConnected;
             string ergModeStr = isVirtual ? "Virtual ERG mode (Manual Guidance)" : "FTMS Auto ERG mode";
@@ -963,6 +965,7 @@ namespace HorizonCyclingBridge.Core
 
             def.IsRampTest = true;
             _workoutEngine.Start(def, _config.Ftp);
+            _sessionManager.BeginWorkoutRecord(def, _config.Ftp);
             ResetWorkoutClock();
             Log($"[RAMP-TEST] ⚡ ランプテスト開始: \"{def.Title}\" (ウォームアップ後 毎分+20W自動上昇、ケイデンス50rpm以下で自動終了)");
             PushCurrentSnapshot();
@@ -1914,6 +1917,10 @@ namespace HorizonCyclingBridge.Core
                 // セッショントラックポイント記録 (走行中かつ有効座標のみ)
                 double currentTargetSpeed = (_strategy as SimulationMappingStrategy)?.TargetSpeedKmh ?? 0.0;
                 bool isPtTeleport = _isNextPointTeleport;
+                if (_workoutEngine.IsRunning)
+                    _sessionManager.SetWorkoutPointContext(_workoutEngine.CurrentTargetWatts, _workoutEngine.CurrentSegmentIndex);
+                else
+                    _sessionManager.SetWorkoutPointContext(null, null);
                 _sessionManager.AddTrackPoint(lat, lon, pixelX, pixelY, _elevationTracker.CurrentElevation, packet.SpeedKmh, currentTargetSpeed, _currentPower, _currentCadence, _currentHeartRate, _filteredGrade, _elevationTracker.TotalDistanceMeters / 1000.0, isPtTeleport);
                 if (isPtTeleport) _isNextPointTeleport = false;
             }
@@ -2162,3 +2169,4 @@ namespace HorizonCyclingBridge.Core
         }
     }
 }
+                  

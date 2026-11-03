@@ -542,6 +542,40 @@ class SessionHistoryController {
     eleGradient.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
     eleGradient.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
 
+    const self = this;
+    const workoutBandPlugin = {
+      id: 'workoutBands',
+      beforeDatasetsDraw(chart) {
+        const bands = self.workoutBands;
+        if (!bands || bands.length === 0) return;
+        const xScale = chart.scales.x;
+        const area = chart.chartArea;
+        if (!xScale || !area) return;
+        const c = chart.ctx;
+        c.save();
+        c.beginPath();
+        c.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+        c.clip();
+        bands.forEach((b) => {
+          const px0 = Math.max(area.left, xScale.getPixelForValue(b.x0));
+          const px1 = Math.min(area.right, xScale.getPixelForValue(b.x1));
+          if (!(px1 > px0)) return;
+          c.globalAlpha = 0.13;
+          c.fillStyle = b.color;
+          c.fillRect(px0, area.top, px1 - px0, area.bottom - area.top);
+          c.globalAlpha = 0.55;
+          c.fillRect(px0, area.top, px1 - px0, 3);
+          if (px1 - px0 > 22) {
+            c.globalAlpha = 0.85;
+            c.fillStyle = '#cbd5e1';
+            c.font = '10px Roboto Mono, monospace';
+            c.fillText(String(b.index + 1), px0 + 4, area.top + 14);
+          }
+        });
+        c.restore();
+      }
+    };
+
     this.chart = new Chart(ctx, {
       type: 'line',
       data: {
@@ -608,9 +642,24 @@ class SessionHistoryController {
             pointRadius: 0,
             pointHoverRadius: 4,
             order: 4
+          },
+          {
+            label: isEn ? 'Target Power (W)' : '目標パワー (W)',
+            data: [],
+            yAxisID: 'yPower',
+            borderColor: '#e879f9',
+            borderWidth: 2,
+            borderDash: [6, 3],
+            fill: false,
+            stepped: true,
+            spanGaps: false,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            order: 1
           }
         ]
       },
+      plugins: [workoutBandPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -732,7 +781,8 @@ class SessionHistoryController {
               font: { family: 'Inter, sans-serif', size: 11, weight: '600' },
               usePointStyle: true,
               boxWidth: 8,
-              padding: 12
+              padding: 12,
+              filter: (legendItem) => legendItem.datasetIndex !== 5 || !!this.hasWorkoutData
             }
           },
           tooltip: {
@@ -776,6 +826,17 @@ class SessionHistoryController {
                   }
                   return isEnNow ? ` Power: ${pwrVal} W${zText}` : ` パワー: ${pwrVal} W${zText}`;
                 }
+                if (context.datasetIndex === 5) {
+                  const idxW = context.dataIndex;
+                  const ptW = this.chartPoints && this.chartPoints[idxW];
+                  let segText = '';
+                  if (ptW && ptW.WorkoutSegmentIndex !== undefined && ptW.WorkoutSegmentIndex !== null) {
+                    const segs = (this.currentWorkout && this.currentWorkout.segments) || [];
+                    const sg = segs.find(x => x.Index === ptW.WorkoutSegmentIndex);
+                    segText = ` [#${ptW.WorkoutSegmentIndex + 1}${sg ? ' ' + sg.Type : ''}]`;
+                  }
+                  return isEnNow ? ` Target Power: ${Math.round(val)} W${segText}` : ` 目標パワー: ${Math.round(val)} W${segText}`;
+                }
                 if (context.datasetIndex === 4) {
                   const hrVal = Math.round(val);
                   let zText = '';
@@ -808,6 +869,7 @@ class SessionHistoryController {
       this.chart.data.datasets[2].label = isEn ? 'Target Speed (km/h)' : '目標速度 (km/h)';
       this.chart.data.datasets[3].label = isEn ? 'Power (W)' : 'パワー (W)';
       this.chart.data.datasets[4].label = isEn ? 'Heart Rate (bpm)' : '心拍数 (bpm)';
+      if (this.chart.data.datasets[5]) this.chart.data.datasets[5].label = isEn ? 'Target Power (W)' : '目標パワー (W)';
     }
 
     if (this.chart.options && this.chart.options.scales) {
@@ -865,6 +927,7 @@ class SessionHistoryController {
           <span class="h-card-date">${dateStr}</span>
           <span class="h-card-time">⏱ ${movingTimeStr}</span>
         </div>
+        ${item.WorkoutTitle ? `<div class="h-card-workout" title="${this.escapeHtml(item.WorkoutTitle)}">🏋 ${this.escapeHtml(item.WorkoutTitle)}</div>` : ''}
         <div class="h-card-stats">
           <div class="h-stat-mini">
             <span class="h-stat-mini-label">${isEn ? 'Distance' : '距離'}</span>
@@ -994,6 +1057,8 @@ class SessionHistoryController {
     const points = data.points;
     this.currentPoints = points;
     this.currentDetailSummary = data.summary || null;
+    this.currentWorkout = data.workout || null;
+    this.renderWorkoutSummary(this.currentWorkout);
 
     // 1. 地図にトラックポイント描画 (リアルタイムマップ追跡の位置合わせと完全に一致)
     this.redrawTrack(true);
@@ -1015,6 +1080,9 @@ class SessionHistoryController {
     const dataTargetSpeed = [];
     const dataPower = [];
     const dataHeartRate = [];
+    const dataWorkoutTarget = [];
+    this.hasWorkoutData = false;
+    this.workoutBands = [];
     this.chartPoints = [];
 
     // 開始タイムスタンプの検証・取得
@@ -1090,6 +1158,13 @@ class SessionHistoryController {
       dataTargetSpeed.push({ x: xVal, y: tgtSpd });
       dataPower.push({ x: xVal, y: pwr });
       dataHeartRate.push({ x: xVal, y: hr });
+      const wTgt = pt.WorkoutTargetPower;
+      if (wTgt !== undefined && wTgt !== null) {
+        this.hasWorkoutData = true;
+        dataWorkoutTarget.push({ x: xVal, y: Math.round(wTgt) });
+      } else {
+        dataWorkoutTarget.push({ x: xVal, y: null });
+      }
     };
 
     for (let i = 0; i < points.length; i += step) {
@@ -1097,6 +1172,29 @@ class SessionHistoryController {
     }
     if ((points.length - 1) % step !== 0 && points.length > 1) {
       addChartPoint(points[points.length - 1], points.length - 1);
+    }
+
+    // ワークアウトのブロック区間 (連続する同一ブロック番号を1帯とする)
+    if (this.hasWorkoutData) {
+      const xOf = (p) => this.chartAxisMode === 'time' ? p._elapsedSec : p._distKm;
+      const wFtp = (this.currentWorkout && this.currentWorkout.ftp) || this.getEffectiveFtp();
+      const runs = [];
+      let cur = null;
+      this.chartPoints.forEach((p) => {
+        const si = p.WorkoutSegmentIndex;
+        if (si === undefined || si === null) { cur = null; return; }
+        if (!cur || cur.index !== si) {
+          cur = { index: si, x0: xOf(p), x1: xOf(p), target: p.WorkoutTargetPower || 0 };
+          runs.push(cur);
+        }
+        cur.x1 = xOf(p);
+      });
+      for (let i = 0; i < runs.length; i++) {
+        if (i + 1 < runs.length && runs[i + 1].x0 >= runs[i].x1) runs[i].x1 = runs[i + 1].x0;
+        const z = window.getPowerZone ? window.getPowerZone(runs[i].target, wFtp) : null;
+        runs[i].color = (z && z.color) || '#e879f9';
+      }
+      this.workoutBands = runs;
     }
 
     maxSec = Math.max(maxSec, lastElapsedSec);
@@ -1157,11 +1255,67 @@ class SessionHistoryController {
     this.chart.data.datasets[2].data = dataTargetSpeed;
     this.chart.data.datasets[3].data = dataPower;
     this.chart.data.datasets[4].data = dataHeartRate;
+    if (this.chart.data.datasets[5]) this.chart.data.datasets[5].data = dataWorkoutTarget;
     this.chart.update();
 
     setTimeout(() => {
       if (this.chart) this.chart.resize();
     }, 50);
+  }
+
+  escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  // ワークアウト実施セッションの概要カードを描画 (未実施・旧ログでは非表示)
+  renderWorkoutSummary(workout) {
+    const section = document.getElementById('histWorkoutSection');
+    const body = document.getElementById('histWorkoutBody');
+    if (!section || !body) return;
+    if (!workout) {
+      section.classList.add('hidden');
+      body.innerHTML = '';
+      return;
+    }
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    const fmt = (sec) => this.formatSeconds(sec || 0);
+    const status = workout.completed
+      ? (isEn ? '✅ Completed' : '✅ 完了')
+      : (isEn ? '⏹ Stopped early' : '⏹ 途中終了');
+    const comp = (workout.complianceTimeInTargetPct ?? 0).toFixed(1);
+    const rows = (workout.segments || []).map((s) => {
+      const diff = Math.round(s.AvgWatts - s.TargetWatts);
+      const diffCls = Math.abs(diff) <= s.TargetWatts * 0.05 ? 'wk-ok' : 'wk-ng';
+      return `<tr>
+        <td>${s.Index + 1}</td>
+        <td>${this.escapeHtml(s.Type)}</td>
+        <td>${fmt(s.StartSec)}</td>
+        <td>${fmt(s.DurationSec)}</td>
+        <td>${Math.round(s.TargetWatts)} W</td>
+        <td>${Math.round(s.AvgWatts)} W</td>
+        <td class="${diffCls}">${diff > 0 ? '+' : ''}${diff} W</td>
+      </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="hist-workout-head">
+        <span class="hist-workout-title">🏋 ${this.escapeHtml(workout.title)}</span>
+        <span class="hist-workout-status">${status}</span>
+      </div>
+      <div class="hist-workout-stats">
+        <div><span class="lbl">${isEn ? 'Planned' : '計画時間'}</span><span class="val">${fmt(workout.plannedDurationSec)}</span></div>
+        <div><span class="lbl">${isEn ? 'Actual' : '実施時間'}</span><span class="val">${fmt(workout.actualDurationSec)}</span></div>
+        <div><span class="lbl">FTP</span><span class="val">${Math.round(workout.ftp || 0)} W</span></div>
+        <div><span class="lbl">${isEn ? 'In target (±5%)' : '目標達成率 (±5%)'}</span><span class="val text-amber">${comp}%</span></div>
+      </div>
+      <table class="hist-workout-table">
+        <thead><tr>
+          <th>#</th><th>${isEn ? 'Type' : '種別'}</th><th>${isEn ? 'Start' : '開始'}</th><th>${isEn ? 'Length' : '長さ'}</th>
+          <th>${isEn ? 'Target' : '目標'}</th><th>${isEn ? 'Avg' : '平均'}</th><th>${isEn ? 'Diff' : '差'}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    section.classList.remove('hidden');
   }
 
   // 走行プロファイル推移のホバー位置に対応するポイントをマップ上にハイライト表示

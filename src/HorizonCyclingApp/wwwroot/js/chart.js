@@ -114,6 +114,20 @@ class ElevationProfileChart {
             pointRadius: 0,
             pointHoverRadius: 4,
             order: 4
+          },
+          {
+            label: '目標パワー (W)',
+            data: [],
+            yAxisID: 'yPower',
+            borderColor: '#e879f9',
+            borderWidth: 2.0,
+            borderDash: [6, 3],
+            fill: false,
+            stepped: true,
+            spanGaps: false,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            order: 1
           }
         ]
       },
@@ -252,6 +266,8 @@ class ElevationProfileChart {
                   return ` 目標速度: ${val.toFixed(1)} km/h`;
                 } else if (context.datasetIndex === 3) {
                   return ` パワー: ${Math.round(val)} W`;
+                } else if (context.datasetIndex === 5) {
+                  return ` 目標パワー: ${Math.round(val)} W`;
                 } else if (context.datasetIndex === 4) {
                   const hrVal = Math.round(val);
                   let zText = '';
@@ -290,13 +306,14 @@ class ElevationProfileChart {
   }
 
   // テレメトリ受信ごとの更新
-  update(currentElevation, totalDistanceKm, speed = 0, targetSpeed = 0, power = 0, heartRate = 0) {
+  update(currentElevation, totalDistanceKm, speed = 0, targetSpeed = 0, power = 0, heartRate = 0, workoutTargetPower = 0) {
     this.currentElevation = currentElevation;
     this.currentDistanceKm = totalDistanceKm;
     this.currentSpeed = Math.max(0, speed);
     this.currentTargetSpeed = Math.max(0, targetSpeed);
     this.currentPower = Math.max(0, power);
     this.currentHeartRate = Math.max(0, heartRate);
+    this.currentWorkoutTarget = workoutTargetPower > 0 ? workoutTargetPower : null;
 
     const currentDistM = totalDistanceKm * 1000.0;
 
@@ -309,7 +326,8 @@ class ElevationProfileChart {
         speed: this.currentSpeed,
         targetSpeed: this.currentTargetSpeed,
         power: this.currentPower,
-        hr: this.currentHeartRate
+        hr: this.currentHeartRate,
+        wTarget: this.currentWorkoutTarget
       });
       this.lastRecordedDistM = currentDistM;
 
@@ -350,7 +368,8 @@ class ElevationProfileChart {
           speed: this.currentSpeed,
           targetSpeed: this.currentTargetSpeed,
           power: this.currentPower,
-          hr: this.currentHeartRate
+          hr: this.currentHeartRate,
+          wTarget: this.currentWorkoutTarget
         });
       }
     } else {
@@ -372,7 +391,8 @@ class ElevationProfileChart {
           speed: this.currentSpeed,
           targetSpeed: this.currentTargetSpeed,
           power: this.currentPower,
-          hr: this.currentHeartRate
+          hr: this.currentHeartRate,
+          wTarget: this.currentWorkoutTarget
         });
       }
     }
@@ -386,6 +406,7 @@ class ElevationProfileChart {
     const dataTargetSpeed = [];
     const dataPower = [];
     const dataHeartRate = [];
+    const dataWorkoutTarget = [];
 
     for (let i = 0; i < rawPoints.length; i++) {
       const pt = rawPoints[i];
@@ -400,6 +421,7 @@ class ElevationProfileChart {
       dataTargetSpeed.push(Math.round((pt.targetSpeed || 0) * 10) / 10);
       dataPower.push(Math.round(pt.power || 0));
       dataHeartRate.push(Math.round(pt.hr || 0));
+      dataWorkoutTarget.push(pt.wTarget ? Math.round(pt.wTarget) : null);
     }
 
     this.chart.data.labels = labels;
@@ -408,9 +430,10 @@ class ElevationProfileChart {
     this.chart.data.datasets[2].data = dataTargetSpeed;
     this.chart.data.datasets[3].data = dataPower;
     this.chart.data.datasets[4].data = dataHeartRate;
+    this.chart.data.datasets[5].data = dataWorkoutTarget;
 
-    this.chart.options.scales.x.title.text = (this.viewMode === 'recent' 
-      ? `直近 ${this.recentDistanceM || 200}m (現在地: 右端)` 
+    this.chart.options.scales.x.title.text = (this.viewMode === 'recent'
+      ? `直近 ${this.recentDistanceM || 200}m (現在地: 右端)`
       : '総走行距離 (km)');
 
     this.chart.update('none');

@@ -30,6 +30,9 @@ namespace HorizonCyclingBridge.Telemetry
         public double MaxHeartRate { get; set; }
         public double CaloriesKcal { get; set; }
         public string GpxFileName { get; set; } = "";
+        public string WorkoutTitle { get; set; } = "";
+        public bool WorkoutCompleted { get; set; }
+        public double WorkoutCompliancePct { get; set; }
     }
 
     public static class SessionHistoryManager
@@ -71,6 +74,13 @@ namespace HorizonCyclingBridge.Telemetry
                     if (root.TryGetProperty("sessionId", out var sid)) item.SessionId = sid.GetString() ?? "";
                     if (root.TryGetProperty("startTime", out var st)) item.StartTime = st.GetString() ?? "";
                     if (root.TryGetProperty("endTime", out var et)) item.EndTime = et.GetString() ?? "";
+
+                    if (root.TryGetProperty("workout", out var wk) && wk.ValueKind == JsonValueKind.Object)
+                    {
+                        if (wk.TryGetProperty("title", out var wt)) item.WorkoutTitle = wt.GetString() ?? "";
+                        if (wk.TryGetProperty("completed", out var wc) && (wc.ValueKind == JsonValueKind.True || wc.ValueKind == JsonValueKind.False)) item.WorkoutCompleted = wc.GetBoolean();
+                        if (wk.TryGetProperty("complianceTimeInTargetPct", out var wp) && wp.ValueKind == JsonValueKind.Number) item.WorkoutCompliancePct = wp.GetDouble();
+                    }
 
                     bool hasCyclingSummary = false;
                     bool hasLegacySummary = false;
