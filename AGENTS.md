@@ -1,5 +1,19 @@
 # HorizonCycling Development Guidelines & Agent Rules
 
+## Git Commit Message Guidelines (Gitコミットメッセージ生成規則)
+- When generating Git commit messages (including via the "Generate Commit Message" button in the Git Changes panel):
+  - Always generate the commit message in Japanese (日本語).
+  - Use Conventional Commits format with the summary description written in natural Japanese:
+    - `feat: 機能の追加`
+    - `fix: 不具合の修正`
+    - `refactor: コード構造のリファクタリング`
+    - `docs: ドキュメントの修正・追加`
+    - `style: コードフォーマットの調整`
+    - `test: テストコードの追加・修正`
+    - `chore: ビルドや設定の調整`
+  - Keep the subject line concise and informative, focusing on the changes made.
+  - Do not add trailing punctuation (such as periods) to the subject line.
+
 ## Mandatory Workflow Rule: Post-Modification Build & Packaging
 
 Whenever any code changes, bug fixes, UI/front-end asset edits (`wwwroot/`), or configuration updates are completed:
