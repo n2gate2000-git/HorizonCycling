@@ -92,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const vjoyText = document.getElementById('vjoyText');
   const saveToast = document.getElementById('saveToast');
   const btnOpenFolder = document.getElementById('btnOpenFolder');
+  const appVersion = document.getElementById('appVersion');
 
   // ログ
   const logConsole = document.getElementById('logConsole');
@@ -888,6 +889,9 @@ document.addEventListener('DOMContentLoaded', () => {
           forzaStatusText.textContent = (data.payload.success ? '✅ ' : '❌ ') + (data.payload.message || '');
         }
       } else if (data.type === 'config') {
+        if (data.payload.appVersion && appVersion) {
+          appVersion.textContent = `v${data.payload.appVersion}`;
+        }
         historyController.setMapConfig(data.payload);
         if (data.payload.defaultMode) {
           modeSelect.value = data.payload.defaultMode.toString();

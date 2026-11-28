@@ -1,7 +1,7 @@
 # HorizonCycling Release Build & Packaging Automation Script
 param(
-    [string]$OutputDir = "release/HorizonCycling_V1.4.0",
-    [string]$ZipPath = "release/HorizonCycling_V1.4.0.zip",
+    [string]$OutputDir = "release/HorizonCycling_V1.5.0",
+    [string]$ZipPath = "release/HorizonCycling_V1.5.0.zip",
     [switch]$SkipTests
 )
 
@@ -163,8 +163,14 @@ $defaultConfigJson = @'
   "PedalBrakeEnabled": false,
   "FreerideOverlayEnabled": false,
   "CyclingOnlyMetricsEnabled": true,
+  "AutoSwitchProfileOnWorkout": false,
+  "WorkoutUseTargetPowerForThrottle": false,
   "ProfileRecentDistanceM": 200,
   "Language": "ja",
+  "AutoLaunchX360ce": false,
+  "X360cePath": "",
+  "AutoLaunchForza": false,
+  "ForzaPath": "",
   "MapOriginX": 0,
   "MapOriginZ": 0,
   "MapScale": 0.263,

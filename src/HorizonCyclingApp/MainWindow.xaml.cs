@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using HorizonCyclingBridge.Core;
@@ -1031,10 +1032,27 @@ namespace HorizonCyclingApp
                     autoLaunchX360ce = _bridgeService.Config.AutoLaunchX360ce,
                     x360cePath = _bridgeService.Config.X360cePath,
                     autoLaunchForza = _bridgeService.Config.AutoLaunchForza,
-                    forzaPath = _bridgeService.Config.ForzaPath
+                    forzaPath = _bridgeService.Config.ForzaPath,
+                    appVersion = GetAppVersion()
                 }
             });
             webView.CoreWebView2.PostWebMessageAsJson(configJson);
+        }
+
+        private static string GetAppVersion()
+        {
+            var assembly = Assembly.GetExecutingAssembly();
+            var infoVersion = assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(infoVersion))
+            {
+                int plusIdx = infoVersion.IndexOf('+');
+                return plusIdx >= 0 ? infoVersion[..plusIdx] : infoVersion;
+            }
+
+            var ver = assembly.GetName().Version;
+            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.0";
         }
 
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
