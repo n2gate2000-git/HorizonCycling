@@ -18,6 +18,11 @@ namespace HorizonCyclingApp
         private int _lastSentWorkoutSegmentIndex = -1;
         private string _lastSentWorkoutState = "";
         private bool _lastSentWorkoutActive = false;
+        private bool _lastSentBleConnected = false;
+        private bool _lastSentHrConnected = false;
+        private bool _lastSentCadenceConnected = false;
+        private string _lastSentHrStatus = "";
+        private string _lastSentBleStatus = "";
 
         public MainWindow()
         {
@@ -195,7 +200,13 @@ namespace HorizonCyclingApp
                 || segIdx != _lastSentWorkoutSegmentIndex
                 || wState != _lastSentWorkoutState;
 
-            if (!isWorkoutTransition && (now - _lastUiUpdateTime).TotalMilliseconds < UI_UPDATE_INTERVAL_MS)
+            bool isConnectionTransition = snapshot.IsBleConnected != _lastSentBleConnected
+                || snapshot.IsHrConnected != _lastSentHrConnected
+                || snapshot.IsCadenceConnected != _lastSentCadenceConnected
+                || snapshot.HrStatus != _lastSentHrStatus
+                || snapshot.BleStatus != _lastSentBleStatus;
+
+            if (!isWorkoutTransition && !isConnectionTransition && (now - _lastUiUpdateTime).TotalMilliseconds < UI_UPDATE_INTERVAL_MS)
             {
                 return;
             }
@@ -205,6 +216,11 @@ namespace HorizonCyclingApp
             _lastSentWorkoutRemainingSec = remSec;
             _lastSentWorkoutSegmentIndex = segIdx;
             _lastSentWorkoutState = wState;
+            _lastSentBleConnected = snapshot.IsBleConnected;
+            _lastSentHrConnected = snapshot.IsHrConnected;
+            _lastSentCadenceConnected = snapshot.IsCadenceConnected;
+            _lastSentHrStatus = snapshot.HrStatus ?? "";
+            _lastSentBleStatus = snapshot.BleStatus ?? "";
 
             string json = JsonSerializer.Serialize(new
             {
@@ -973,7 +989,8 @@ namespace HorizonCyclingApp
 
             SendCurrentConfig();
 
-            // 初期状態スナップショット（BLE/HR接続状況含む）をUIに即時配信
+            // 初期状態スナップショット（BLE/HR接続状況含む）をUIに即時配信（スロットリングをバイパス）
+            _lastUiUpdateTime = DateTime.MinValue;
             _bridgeService.PushCurrentSnapshot();
         }
 

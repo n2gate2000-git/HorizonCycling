@@ -1266,6 +1266,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (s.ConnectedHrDeviceName && s.ConnectedHrDeviceName !== 'None' && currentHrDeviceText) {
       currentHrDeviceText.textContent = s.ConnectedHrDeviceName;
       if (btnDisconnectHr) btnDisconnectHr.classList.remove('hidden');
+      if (hrConnectStatus && (!hrScanningIndicator || hrScanningIndicator.classList.contains('hidden')) && !selectedHrDevice) {
+        if (s.IsHrConnected) {
+          hrConnectStatus.textContent = `✅ 接続中: ${s.ConnectedHrDeviceName}`;
+        } else if (s.HrStatus && (s.HrStatus.startsWith('Connecting') || s.HrStatus.startsWith('Waiting'))) {
+          hrConnectStatus.textContent = `⏳ 自動接続待機中: ${s.ConnectedHrDeviceName}`;
+        }
+      }
     }
 
     if (cadDot) {

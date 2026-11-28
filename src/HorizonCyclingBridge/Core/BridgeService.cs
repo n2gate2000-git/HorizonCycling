@@ -136,6 +136,11 @@ namespace HorizonCyclingBridge.Core
 
         private bool _isHrConnected = false;
         private string _hrStatus = "Disconnected";
+        private int _isHrConnecting = 0;
+        private int _isBleScanningCount = 0;
+        private DateTime _lastHrConnectAttemptUtc = DateTime.MinValue;
+
+        public bool IsHeartRateConfigured => _config.HeartRateEnabled && (_config.HeartRateSourceMacAddress != 0 || !string.IsNullOrWhiteSpace(_config.HeartRateSourceName));
 
         private bool _isCadenceConnected = false;
         private string _cadenceStatus = "Disconnected";
@@ -1004,19 +1009,35 @@ namespace HorizonCyclingBridge.Core
             _idleTimer = new System.Threading.Timer(OnIdleTimerTick, null, 25, 25);
 
             // 起動直後の初期スナップショット配信
+            if (IsHeartRateConfigured)
+            {
+                string hrDisplayName = !string.IsNullOrEmpty(_config.HeartRateSourceName)
+                    ? _config.HeartRateSourceName
+                    : $"{_config.HeartRateSourceMacAddress:X}";
+                _hrStatus = $"Connecting ({hrDisplayName})...";
+            }
             PushCurrentSnapshot();
 
             // BLE接続（バックグラウンド非同期）
+            bool hasTrainerConfigured = _config.PowerSourceType != SensorType.None && _config.PowerSourceMacAddress != 0;
             _ = Task.Run(async () =>
             {
                 await ConnectConfiguredSensorAsync();
             });
             _ = Task.Run(async () =>
             {
-                await ConnectConfiguredHeartRateAsync();
+                if (hasTrainerConfigured)
+                {
+                    await Task.Delay(400);
+                }
+                await ConnectConfiguredHeartRateAsync(isBackgroundRetry: false);
             });
             _ = Task.Run(async () =>
             {
+                if (hasTrainerConfigured)
+                {
+                    await Task.Delay(800);
+                }
                 await ConnectConfiguredCadenceAsync();
             });
 
@@ -1080,6 +1101,19 @@ namespace HorizonCyclingBridge.Core
             {
                 Interlocked.Exchange(ref _lastIdleHousekeepingTimestamp, Stopwatch.GetTimestamp());
             }
+
+            // 3. 設定済みの心拍計が未接続の場合、バックグラウンドで自動再接続を継続試行 (約8秒間隔)
+            if (IsHeartRateConfigured && !_isHrConnected && Volatile.Read(ref _isHrConnecting) == 0 && Volatile.Read(ref _isBleScanningCount) == 0)
+            {
+                if ((DateTime.UtcNow - _lastHrConnectAttemptUtc).TotalSeconds >= 8.0)
+                {
+                    _lastHrConnectAttemptUtc = DateTime.UtcNow;
+                    _ = Task.Run(async () =>
+                    {
+                        await ConnectConfiguredHeartRateAsync(isBackgroundRetry: true);
+                    });
+                }
+            }
         }
 
         public async Task<List<BleDeviceInfo>> ScanBleDevicesAsync(int timeoutSeconds = 6)
@@ -1087,6 +1121,14 @@ namespace HorizonCyclingBridge.Core
             var foundDevices = new List<BleDeviceInfo>();
             Log($"[SETUP] Scanning for BLE devices ({timeoutSeconds}s)...");
 
+            Interlocked.Increment(ref _isBleScanningCount);
+            if (!_isHrConnected && Volatile.Read(ref _isHrConnecting) != 0)
+            {
+                try { _heartRateClient?.Disconnect(); } catch { }
+            }
+
+            try
+            {
             // 1. ペアリング済みデバイス検索
             try
             {
@@ -1216,6 +1258,7 @@ namespace HorizonCyclingBridge.Core
                                           upperName.Contains("POLAR") ||
                                           upperName.Contains("TICKR") ||
                                           upperName.Contains("COOSPO") ||
+                                          upperName.Contains("XOSS") ||
                                           upperName.Contains("GARMIN") ||
                                           upperName.Contains("H64") ||
                                           upperName.Contains("H303") ||
@@ -1304,13 +1347,16 @@ namespace HorizonCyclingBridge.Core
                         var existing = foundDevices.FirstOrDefault(d => d.Address == e.BluetoothAddress);
                         if (existing != null)
                         {
-                            if (!string.IsNullOrEmpty(localName) && (existing.Name == "Unknown Device" || existing.Name == "Heart Rate Monitor" || existing.Name == "FTMS Trainer" || existing.Name == "Power Meter" || existing.Name == "Cadence Sensor" || existing.Name.StartsWith("Wattbike")))
+                            if (!string.IsNullOrEmpty(localName) && (existing.Name == "Unknown Device" || existing.Name == "Heart Rate Monitor" || existing.Name == "FTMS Trainer" || existing.Name == "Power Meter" || existing.Name == "Cadence Sensor" || existing.Name == "Bluetooth Device" || existing.Name.StartsWith("Wattbike")))
                             {
                                 existing.Name = localName;
                             }
-                            existing.Category = category;
-                            existing.SensorTypeInt = typeInt;
-                            existing.TypeName = typeName;
+                            if (category != "other" || existing.Category == "other")
+                            {
+                                existing.Category = category;
+                                existing.SensorTypeInt = typeInt;
+                                existing.TypeName = typeName;
+                            }
                             return;
                         }
 
@@ -1333,6 +1379,11 @@ namespace HorizonCyclingBridge.Core
             catch (Exception ex)
             {
                 Log($"[SETUP] Advertisement scan warning: {ex.Message}");
+            }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _isBleScanningCount);
             }
 
             Log($"[SETUP] Scan finished. Found {foundDevices.Count} devices.");
@@ -1690,77 +1741,180 @@ namespace HorizonCyclingBridge.Core
 
         public async Task<bool> ConnectHeartRateSensorAsync(ulong macAddress, string name)
         {
-            _heartRateClient?.Disconnect();
-            _heartRateClient?.Dispose();
-            _heartRateClient = null;
-
-            _isHrConnected = false;
             _config.HeartRateSourceMacAddress = macAddress;
-            _config.HeartRateSourceName = name;
+            _config.HeartRateSourceName = name ?? string.Empty;
             _config.HeartRateEnabled = true;
             ConfigManager.Save(_config);
 
+            _isHrConnected = false;
+            try
+            {
+                _heartRateClient?.Disconnect();
+                _heartRateClient?.Dispose();
+            }
+            catch { }
+            _heartRateClient = null;
+
+            // バックグラウンド接続試行が進行中の場合は完了を少し待つ
+            for (int i = 0; i < 40 && Volatile.Read(ref _isHrConnecting) != 0; i++)
+            {
+                await Task.Delay(50);
+            }
+
             Log($"[HRM] Target Heart Rate device set to {name} ({macAddress:X}). Connecting...");
-            bool res = await ConnectConfiguredHeartRateAsync();
+            bool res = await ConnectConfiguredHeartRateAsync(isBackgroundRetry: false);
             PushCurrentSnapshot();
             return res;
         }
 
         public void DisconnectHeartRateSensor()
         {
-            _heartRateClient?.Disconnect();
-            _heartRateClient?.Dispose();
+            _config.HeartRateSourceMacAddress = 0;
+            _config.HeartRateSourceName = "";
+            ConfigManager.Save(_config);
+
+            try
+            {
+                _heartRateClient?.Disconnect();
+                _heartRateClient?.Dispose();
+            }
+            catch { }
             _heartRateClient = null;
 
             _isHrConnected = false;
             _hrStatus = "Disconnected";
             _currentHeartRate = 0.0;
-            _config.HeartRateSourceMacAddress = 0;
-            _config.HeartRateSourceName = "";
-            ConfigManager.Save(_config);
             Log("[HRM] Heart Rate Monitor disconnected and unconfigured.");
             PushCurrentSnapshot();
         }
 
-        public async Task<bool> ConnectConfiguredHeartRateAsync()
+        public async Task<bool> ConnectConfiguredHeartRateAsync(bool isBackgroundRetry = false)
         {
+            if (_isDisposed) return false;
+
+            if (!IsHeartRateConfigured)
+            {
+                _hrStatus = "Not Configured";
+                PushCurrentSnapshot();
+                return false;
+            }
+
+            if (_isHrConnected && _heartRateClient != null && _heartRateClient.IsConnected)
+            {
+                return true;
+            }
+
+            if (Interlocked.CompareExchange(ref _isHrConnecting, 1, 0) != 0)
+            {
+                return false;
+            }
+
+            _lastHrConnectAttemptUtc = DateTime.UtcNow;
+
             try
             {
-                if (!_config.HeartRateEnabled || _config.HeartRateSourceMacAddress == 0)
+                try
                 {
-                    _hrStatus = "Not Configured";
-                    PushCurrentSnapshot();
-                    return false;
+                    _heartRateClient?.Disconnect();
+                    _heartRateClient?.Dispose();
+                }
+                catch { }
+
+                var client = new HeartRateClient();
+                _heartRateClient = client;
+
+                string displayName = !string.IsNullOrEmpty(_config.HeartRateSourceName)
+                    ? _config.HeartRateSourceName
+                    : $"{_config.HeartRateSourceMacAddress:X}";
+
+                if (!isBackgroundRetry)
+                {
+                    client.OnStatusMessage += msg => Log(msg);
+                }
+                else
+                {
+                    client.OnStatusMessage += msg =>
+                    {
+                        if (msg.Contains("connected successfully") || msg.Contains("Found HRM") || msg.Contains("Found paired"))
+                        {
+                            Log(msg);
+                        }
+                    };
                 }
 
-                _heartRateClient?.Disconnect();
-                _heartRateClient?.Dispose();
-                _heartRateClient = new HeartRateClient();
-
-                _heartRateClient.OnStatusMessage += msg => Log(msg);
-                _heartRateClient.OnHeartRateReceived += hr =>
+                client.OnHeartRateReceived += hr =>
                 {
+                    if (_heartRateClient != client) return;
                     _currentHeartRate = hr;
-                    if ((DateTime.UtcNow - _lastPacketTime).TotalMilliseconds >= 500)
+                    if (!_isHrConnected && hr > 0)
+                    {
+                        _isHrConnected = true;
+                        string devName = !string.IsNullOrEmpty(_config.HeartRateSourceName)
+                            ? _config.HeartRateSourceName
+                            : $"{_config.HeartRateSourceMacAddress:X}";
+                        _hrStatus = $"Connected ({devName})";
+                        PushCurrentSnapshot();
+                    }
+                    else if ((DateTime.UtcNow - _lastPacketTime).TotalMilliseconds >= 500)
                     {
                         PushCurrentSnapshot();
                     }
                 };
-                _heartRateClient.OnConnectionStateChanged += connected =>
+
+                client.OnConnectionStateChanged += connected =>
                 {
+                    if (_heartRateClient != client) return;
                     _isHrConnected = connected;
-                    string devName = string.IsNullOrEmpty(_config.HeartRateSourceName) ? $"{_config.HeartRateSourceMacAddress:X}" : _config.HeartRateSourceName;
-                    _hrStatus = connected ? $"Connected ({devName})" : "Disconnected";
+                    string devName = !string.IsNullOrEmpty(_config.HeartRateSourceName)
+                        ? _config.HeartRateSourceName
+                        : $"{_config.HeartRateSourceMacAddress:X}";
+                    if (connected)
+                    {
+                        _hrStatus = $"Connected ({devName})";
+                    }
+                    else
+                    {
+                        _currentHeartRate = 0.0;
+                        _hrStatus = IsHeartRateConfigured ? $"Connecting ({devName})..." : "Disconnected";
+                        _lastHrConnectAttemptUtc = DateTime.UtcNow;
+                    }
                     PushCurrentSnapshot();
                 };
 
-                string displayName = string.IsNullOrEmpty(_config.HeartRateSourceName) ? $"{_config.HeartRateSourceMacAddress:X}" : _config.HeartRateSourceName;
                 _hrStatus = $"Connecting ({displayName})...";
                 PushCurrentSnapshot();
 
-                _isHrConnected = await _heartRateClient.ScanAndConnectAsync(20000, _config.HeartRateSourceMacAddress);
-                if (_isHrConnected)
+                int timeoutMs = isBackgroundRetry ? 12000 : 20000;
+                bool connected = await client.ScanAndConnectAsync(timeoutMs, _config.HeartRateSourceMacAddress, _config.HeartRateSourceName);
+
+                if (_heartRateClient != client)
                 {
+                    return _isHrConnected;
+                }
+
+                _isHrConnected = connected;
+                if (connected)
+                {
+                    bool configChanged = false;
+                    if (client.BluetoothAddress != 0 && _config.HeartRateSourceMacAddress != client.BluetoothAddress)
+                    {
+                        _config.HeartRateSourceMacAddress = client.BluetoothAddress;
+                        configChanged = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(_config.HeartRateSourceName) &&
+                        !string.IsNullOrWhiteSpace(client.DeviceName) &&
+                        client.DeviceName != "None" &&
+                        client.DeviceName != "Heart Rate Monitor")
+                    {
+                        _config.HeartRateSourceName = client.DeviceName;
+                        displayName = _config.HeartRateSourceName;
+                        configChanged = true;
+                    }
+                    if (configChanged)
+                    {
+                        ConfigManager.Save(_config);
+                    }
+
                     _hrStatus = $"Connected ({displayName})";
                     Log($"[HRM] Heart Rate Monitor connected: {displayName}.");
                     PushCurrentSnapshot();
@@ -1768,17 +1922,25 @@ namespace HorizonCyclingBridge.Core
                 }
                 else
                 {
-                    _hrStatus = "Connection Failed";
+                    _hrStatus = IsHeartRateConfigured ? $"Waiting ({displayName})..." : "Connection Failed";
                     PushCurrentSnapshot();
                     return false;
                 }
             }
             catch (Exception ex)
             {
-                Log($"[HRM-ERR] Connection error: {ex.Message}");
+                if (!isBackgroundRetry)
+                {
+                    Log($"[HRM-ERR] Connection error: {ex.Message}");
+                }
                 _hrStatus = "Error";
                 PushCurrentSnapshot();
                 return false;
+            }
+            finally
+            {
+                _lastHrConnectAttemptUtc = DateTime.UtcNow;
+                Interlocked.Exchange(ref _isHrConnecting, 0);
             }
         }
 

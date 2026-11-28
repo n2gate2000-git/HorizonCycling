@@ -958,5 +958,35 @@ namespace HorizonCycling.Tests
 
             try { Directory.Delete(tempDir, true); } catch { }
         }
+
+        [Theory]
+        [InlineData("XOSS_X2_353780", true)]
+        [InlineData("Polar H10 8B72", true)]
+        [InlineData("COOSPO H808S", true)]
+        [InlineData("Magene H64", true)]
+        [InlineData("Garmin HRM-Pro", true)]
+        [InlineData("T2 13991", false)]
+        [InlineData("", false)]
+        public void HeartRateClient_IsHeartRateDeviceName_ShouldRecognizeHrmNames(string deviceName, bool expected)
+        {
+            Assert.Equal(expected, HorizonCyclingBridge.Trainer.HeartRateClient.IsHeartRateDeviceName(deviceName));
+        }
+
+        [Fact]
+        public void BridgeService_HeartRateConfiguration_ShouldDetectConfiguredState()
+        {
+            var config = new HorizonCyclingBridge.Core.AppConfig
+            {
+                HeartRateEnabled = true,
+                HeartRateSourceMacAddress = 276523013141365,
+                HeartRateSourceName = "XOSS_X2_353780"
+            };
+
+            using var bridge = new HorizonCyclingBridge.Core.BridgeService(config);
+            Assert.True(bridge.IsHeartRateConfigured);
+
+            var snap = bridge.GetCurrentSnapshot();
+            Assert.Equal("XOSS_X2_353780", snap.ConnectedHrDeviceName);
+        }
     }
 }
