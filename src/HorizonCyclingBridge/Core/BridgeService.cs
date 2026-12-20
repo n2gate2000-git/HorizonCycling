@@ -1055,6 +1055,10 @@ namespace HorizonCyclingBridge.Core
             });
             _ = Task.Run(async () =>
             {
+                if (hasTrainerConfigured)
+                {
+                    await Task.Delay(1200);
+                }
                 await ConnectConfiguredControllerAsync();
             });
 

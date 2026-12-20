@@ -24,6 +24,8 @@ namespace HorizonCyclingBridge.Trainer
         public const string APP_ID = "horizoncycling";
 
         private BluetoothLEDevice? _device;
+        private GattSession? _gattSession;
+        private GattDeviceService? _obcService;
         private GattCharacteristic? _buttonStateChar;
         private GattCharacteristic? _appInfoChar;
         private BluetoothLEAdvertisementWatcher? _watcher;
@@ -145,6 +147,19 @@ namespace HorizonCyclingBridge.Trainer
             _device = device;
             OnStatusMessage?.Invoke($"[OBC] Querying GATT Services from {_device.Name}...");
 
+            try
+            {
+                // GATT セッションをフィールドで保持し、OSによる自動切断やGCファイナライズによる切断を防止
+                _gattSession?.Dispose();
+                _gattSession = await GattSession.FromDeviceIdAsync(_device.BluetoothDeviceId);
+                if (_gattSession != null)
+                {
+                    _gattSession.MaintainConnection = true;
+                }
+            }
+            catch { /* non-fatal */ }
+
+            _device.ConnectionStatusChanged -= Device_ConnectionStatusChanged;
             _device.ConnectionStatusChanged += Device_ConnectionStatusChanged;
 
             var servicesResult = await _device.GetGattServicesForUuidAsync(OBC_SERVICE_UUID, BluetoothCacheMode.Uncached);
@@ -161,11 +176,15 @@ namespace HorizonCyclingBridge.Trainer
                 return false;
             }
 
+            // GCによるGattDeviceService解放・自動切断を防ぐためフィールドに保持
+            _obcService?.Dispose();
+            _obcService = service;
+
             GattCharacteristicsResult? charResult = null;
             int retryCount = 3;
             for (int i = 0; i < retryCount; i++)
             {
-                charResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
+                charResult = await _obcService.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
                 if (charResult.Status == GattCommunicationStatus.Success && charResult.Characteristics.Count > 0)
                 {
                     break;
@@ -192,6 +211,7 @@ namespace HorizonCyclingBridge.Trainer
 
             if (notifyStatus == GattCommunicationStatus.Success)
             {
+                _buttonStateChar.ValueChanged -= ButtonStateChar_ValueChanged;
                 _buttonStateChar.ValueChanged += ButtonStateChar_ValueChanged;
                 OnStatusMessage?.Invoke("[OBC] Subscribed to Button State notifications.");
             }
@@ -263,15 +283,31 @@ namespace HorizonCyclingBridge.Trainer
 
             if (_buttonStateChar != null)
             {
-                _buttonStateChar.ValueChanged -= ButtonStateChar_ValueChanged;
+                try { _buttonStateChar.ValueChanged -= ButtonStateChar_ValueChanged; } catch { }
                 _buttonStateChar = null;
             }
             _appInfoChar = null;
 
+            if (_obcService != null)
+            {
+                try { _obcService.Dispose(); } catch { }
+                _obcService = null;
+            }
+
+            if (_gattSession != null)
+            {
+                try { _gattSession.Dispose(); } catch { }
+                _gattSession = null;
+            }
+
             if (_device != null)
             {
-                _device.ConnectionStatusChanged -= Device_ConnectionStatusChanged;
-                _device.Dispose();
+                try
+                {
+                    _device.ConnectionStatusChanged -= Device_ConnectionStatusChanged;
+                    _device.Dispose();
+                }
+                catch { }
                 _device = null;
             }
             OnConnectionStateChanged?.Invoke(false);
