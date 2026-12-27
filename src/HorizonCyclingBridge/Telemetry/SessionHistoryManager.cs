@@ -33,6 +33,9 @@ namespace HorizonCyclingBridge.Telemetry
         public string WorkoutTitle { get; set; } = "";
         public bool WorkoutCompleted { get; set; }
         public double WorkoutCompliancePct { get; set; }
+        public int RaceCount { get; set; }
+        public double RaceDurationSec { get; set; }
+        public double RaceDistanceKm { get; set; }
     }
 
     public static class SessionHistoryManager
@@ -80,6 +83,23 @@ namespace HorizonCyclingBridge.Telemetry
                         if (wk.TryGetProperty("title", out var wt)) item.WorkoutTitle = wt.GetString() ?? "";
                         if (wk.TryGetProperty("completed", out var wc) && (wc.ValueKind == JsonValueKind.True || wc.ValueKind == JsonValueKind.False)) item.WorkoutCompleted = wc.GetBoolean();
                         if (wk.TryGetProperty("complianceTimeInTargetPct", out var wp) && wp.ValueKind == JsonValueKind.Number) item.WorkoutCompliancePct = wp.GetDouble();
+                    }
+
+                    if (root.TryGetProperty("races", out var races) && races.ValueKind == JsonValueKind.Array)
+                    {
+                        double totalRaceDur = 0.0;
+                        double totalRaceDist = 0.0;
+                        int raceCount = 0;
+                        foreach (var race in races.EnumerateArray())
+                        {
+                            if (race.ValueKind != JsonValueKind.Object) continue;
+                            raceCount++;
+                            if (race.TryGetProperty("durationSec", out var rd) && rd.ValueKind == JsonValueKind.Number) totalRaceDur += rd.GetDouble();
+                            if (race.TryGetProperty("distanceKm", out var rkm) && rkm.ValueKind == JsonValueKind.Number) totalRaceDist += rkm.GetDouble();
+                        }
+                        item.RaceCount = raceCount;
+                        item.RaceDurationSec = Math.Round(totalRaceDur, 1);
+                        item.RaceDistanceKm = Math.Round(totalRaceDist, 2);
                     }
 
                     bool hasCyclingSummary = false;

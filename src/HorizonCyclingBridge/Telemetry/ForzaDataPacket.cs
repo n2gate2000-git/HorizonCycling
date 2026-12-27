@@ -26,12 +26,18 @@ namespace HorizonCyclingBridge.Telemetry
         public float PowerWatts { get; private set; } // オフセット 248 (W)
         public float Torque { get; private set; } // オフセット 252 (Nm)
         public float DistanceTraveled { get; private set; } // オフセット 280 (m)
+        public float BestLap { get; private set; } // オフセット 284 (秒)
+        public float LastLap { get; private set; } // オフセット 288 (秒)
+        public float CurrentLap { get; private set; } // オフセット 292 (秒)
         public float CurrentRaceTime { get; private set; } // オフセット 296 (秒)
         public ushort LapNumber { get; private set; } // オフセット 300
         public byte RacePosition { get; private set; } // オフセット 302
         public byte Gear { get; private set; } // オフセット 307
         public sbyte Steer { get; private set; } // オフセット 308
         public int CarOrdinal { get; private set; } // オフセット 212
+
+        // レースイベント中かの判定（FH6 のフリーロームでは CurrentRaceTime も増加するが RacePosition は 0 になる）
+        public bool HasRaceTelemetry => IsRaceOn && RacePosition > 0;
 
         // 時速（km/h）への変換ヘルパー
         public float SpeedKmh => Speed > 0.01f ? Speed * 3.6f : Math.Abs(VelocityZ) * 3.6f;
@@ -103,6 +109,9 @@ namespace HorizonCyclingBridge.Telemetry
                 packet.PowerWatts = BitConverter.ToSingle(bytes, 260);
                 packet.Torque = BitConverter.ToSingle(bytes, 264);
                 packet.DistanceTraveled = BitConverter.ToSingle(bytes, 292);
+                packet.BestLap = BitConverter.ToSingle(bytes, 296);
+                packet.LastLap = BitConverter.ToSingle(bytes, 300);
+                packet.CurrentLap = BitConverter.ToSingle(bytes, 304);
 
                 packet.CurrentRaceTime = BitConverter.ToSingle(bytes, 308);
                 packet.LapNumber = BitConverter.ToUInt16(bytes, 312);
@@ -121,6 +130,9 @@ namespace HorizonCyclingBridge.Telemetry
                 packet.PowerWatts = BitConverter.ToSingle(bytes, 248);
                 packet.Torque = BitConverter.ToSingle(bytes, 252);
                 packet.DistanceTraveled = BitConverter.ToSingle(bytes, 280);
+                packet.BestLap = BitConverter.ToSingle(bytes, 284);
+                packet.LastLap = BitConverter.ToSingle(bytes, 288);
+                packet.CurrentLap = BitConverter.ToSingle(bytes, 292);
 
                 packet.CurrentRaceTime = BitConverter.ToSingle(bytes, 296);
                 packet.LapNumber = BitConverter.ToUInt16(bytes, 300);

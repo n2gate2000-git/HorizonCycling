@@ -76,6 +76,13 @@ namespace HorizonCyclingBridge.Core
         public string SessionState { get; set; } = "Stopped";
         public double ElapsedSeconds { get; set; } = 0.0;
 
+        // レース状態
+        public bool IsInRace { get; set; } = false;
+        public int RaceSegmentIndex { get; set; } = 0;
+        public double CurrentRaceTimeSec { get; set; } = 0.0;
+        public int RacePosition { get; set; } = 0;
+        public int LapNumber { get; set; } = 0;
+
         // ワークアウト状態
         public bool IsWorkoutActive { get; set; } = false;
         public WorkoutStateSnapshot? Workout { get; set; }
@@ -165,6 +172,15 @@ namespace HorizonCyclingBridge.Core
         private double _lastValidLat = 35.3606;
         private double _lastValidLon = 138.7274;
         private bool _isNextPointTeleport = false;
+
+        // レース状態追跡
+        private bool _isInRace = false;
+        private int _raceSegmentCounter = 0;
+        private int _activeRaceIndex = 0;
+        private float _activeRaceMaxTime = 0.0f;
+        private int _lastRacePosition = 0;
+        private int _lastLapNumber = 0;
+        private double _lastRaceTimeSec = 0.0;
 
         public event Action<BridgeStateSnapshot>? OnStateUpdated;
         public event Action<string>? OnLogMessage;
@@ -701,9 +717,77 @@ namespace HorizonCyclingBridge.Core
             }
         }
 
+        private void ResetRaceTracking()
+        {
+            _isInRace = false;
+            _raceSegmentCounter = 0;
+            _activeRaceIndex = 0;
+            _activeRaceMaxTime = 0.0f;
+            _lastRacePosition = 0;
+            _lastLapNumber = 0;
+            _lastRaceTimeSec = 0.0;
+            _sessionManager.SetRacePointContext(false);
+        }
+
+        internal void UpdateRaceStateForPacket(ForzaDataPacket packet, bool isPositionValid, DateTime nowUtc)
+        {
+            if (!isPositionValid)
+            {
+                // ポーズ・メニュー・ロード中はレース区間が分断されないよう状態を保持
+                return;
+            }
+
+            // FH6 のフリーローム（通常走行）でも CurrentRaceTime は連続して増加するが、
+            // RacePosition はフリーロームで 0、レース中のみ 1〜12 になる
+            bool isInRaceNow = packet.RacePosition > 0;
+
+            if (isInRaceNow)
+            {
+                bool isRestartOrNewRace = _isInRace &&
+                                          _activeRaceMaxTime > 15.0f &&
+                                          packet.CurrentRaceTime > 0.0f &&
+                                          packet.CurrentRaceTime < 3.0f;
+
+                if (!_isInRace || isRestartOrNewRace)
+                {
+                    if (_isInRace)
+                    {
+                        Log($"[RACE] Race #{_activeRaceIndex} ended (max time: {_activeRaceMaxTime:F1}s, pos: {_lastRacePosition}).");
+                    }
+                    _raceSegmentCounter++;
+                    _activeRaceIndex = _raceSegmentCounter;
+                    _activeRaceMaxTime = Math.Max(0.0f, packet.CurrentRaceTime);
+                    _isInRace = true;
+                    Log($"[RACE] Race #{_activeRaceIndex} started (pos: {packet.RacePosition}, lap: {packet.LapNumber + 1}).");
+                }
+                else
+                {
+                    if (packet.CurrentRaceTime > _activeRaceMaxTime)
+                    {
+                        _activeRaceMaxTime = packet.CurrentRaceTime;
+                    }
+                }
+
+                _lastRacePosition = packet.RacePosition;
+                _lastLapNumber = packet.LapNumber;
+                _lastRaceTimeSec = packet.CurrentRaceTime > 0.0f ? packet.CurrentRaceTime : packet.CurrentLap;
+            }
+            else if (_isInRace)
+            {
+                Log($"[RACE] Race #{_activeRaceIndex} ended (max time: {_activeRaceMaxTime:F1}s, pos: {_lastRacePosition}).");
+                _isInRace = false;
+                _activeRaceIndex = 0;
+                _activeRaceMaxTime = 0.0f;
+                _lastRacePosition = 0;
+                _lastLapNumber = 0;
+                _lastRaceTimeSec = 0.0;
+            }
+        }
+
         public void StartSession()
         {
             _elevationTracker.Reset();
+            ResetRaceTracking();
             _sessionManager.Start();
             Log("[SESSION] Started recording activity.");
         }
@@ -744,6 +828,7 @@ namespace HorizonCyclingBridge.Core
 
             // 保存完了後、トラッカーを初期化して次のセッションの自動記録を即時開始
             _elevationTracker.Reset();
+            ResetRaceTracking();
             _sessionManager.Start();
             Log("[SESSION] Auto-recording restarted for the next activity.");
         }
@@ -769,6 +854,7 @@ namespace HorizonCyclingBridge.Core
             }
 
             _elevationTracker.Reset();
+            ResetRaceTracking();
             _sessionManager.Start();
             Log("[SESSION] Cleared track and automatically started a new session.");
             return summary;
@@ -2016,6 +2102,7 @@ namespace HorizonCyclingBridge.Core
                                   Math.Abs(packet.PositionZ) < 0.0001f;
             bool isPositionValid = packet.IsRaceOn && !isZeroPosition;
             _isLastPositionValid = isPositionValid;
+            UpdateRaceStateForPacket(packet, isPositionValid, now);
 
             double pixelX;
             double pixelY;
@@ -2083,6 +2170,12 @@ namespace HorizonCyclingBridge.Core
                     _sessionManager.SetWorkoutPointContext(_workoutEngine.CurrentTargetWatts, _workoutEngine.CurrentSegmentIndex);
                 else
                     _sessionManager.SetWorkoutPointContext(null, null);
+                _sessionManager.SetRacePointContext(
+                    _isInRace,
+                    _isInRace ? _activeRaceIndex : null,
+                    _lastRacePosition,
+                    _lastLapNumber,
+                    _lastRaceTimeSec);
                 _sessionManager.AddTrackPoint(lat, lon, pixelX, pixelY, _elevationTracker.CurrentElevation, packet.SpeedKmh, currentTargetSpeed, _currentPower, _currentCadence, _currentHeartRate, _filteredGrade, _elevationTracker.TotalDistanceMeters / 1000.0, isPtTeleport);
                 if (isPtTeleport) _isNextPointTeleport = false;
             }
@@ -2121,6 +2214,7 @@ namespace HorizonCyclingBridge.Core
                 // もし初回スタート地点がまだ記録されていなければ、停止中であっても現在地点をスタート地点として記録
                 if (_sessionManager.PointCount == 0 && _hasValidPosition)
                 {
+                    _sessionManager.SetRacePointContext(false);
                     _sessionManager.AddTrackPoint(lat, lon, pixelX, pixelY, _elevationTracker.CurrentElevation, 0.0, 0.0, _currentPower, _currentCadence, _currentHeartRate, _filteredGrade, 0.0);
                 }
             }
@@ -2274,6 +2368,12 @@ namespace HorizonCyclingBridge.Core
 
                 SessionState = _sessionManager.State.ToString(),
                 ElapsedSeconds = _sessionManager.ElapsedTime.TotalSeconds,
+
+                IsInRace = isTelemetryActive && _isLastPositionValid && _isInRace,
+                RaceSegmentIndex = (isTelemetryActive && _isLastPositionValid && _isInRace) ? _activeRaceIndex : 0,
+                CurrentRaceTimeSec = (isTelemetryActive && _isLastPositionValid && _isInRace) ? Math.Round(_lastRaceTimeSec, 1) : 0.0,
+                RacePosition = (isTelemetryActive && _isLastPositionValid && _isInRace) ? _lastRacePosition : 0,
+                LapNumber = (isTelemetryActive && _isLastPositionValid && _isInRace) ? _lastLapNumber : 0,
 
                 IsWorkoutActive = _workoutEngine.IsActive,
                 Workout = (_workoutEngine.IsActive || _workoutEngine.State == "Finished") ? GetWorkoutSnapshot() : null

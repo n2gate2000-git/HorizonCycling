@@ -43,6 +43,7 @@
           </button>
           <div class="session-timer" id="sessionTimer">00:00:00</div>
           <span id="autoPauseBadge" class="auto-pause-badge hidden">AUTO PAUSE</span>
+          <span id="raceLiveBadge" class="race-live-badge hidden">🏁 RACE</span>
         </div>
       </div>
 
@@ -238,6 +239,10 @@
         <div id="tabElevation" class="tab-content">
           <div class="profile-stats-bar">
             <div class="profile-stats-left">
+              <div class="stat-item prof-race-status hidden" id="profRaceStatus">
+                <span class="stat-label" data-i18n="profile.raceStatus">レース</span>
+                <span class="stat-value prof-race-val" id="profRaceVal">🏁 RACE</span>
+              </div>
               <div class="stat-item">
                 <span class="stat-label" data-i18n="profile.currentElev">現在標高</span>
                 <span class="stat-value text-green" id="profCurEle">0 m</span>
@@ -529,6 +534,15 @@
                   <div id="histWorkoutBody"></div>
                 </div>
 
+                <!-- レース区間概要セクション (レース実施時のみ表示) -->
+                <div id="histRaceSection" class="history-race-section hidden">
+                  <div class="history-section-title">
+                    <span data-i18n="history.raceSectionTitle">🏁 レース区間記録</span>
+                    <span id="histRaceSummary" class="hist-race-summary"></span>
+                  </div>
+                  <div id="histRaceBody"></div>
+                </div>
+
                 <!-- プロファイルグラフ & 過去ルート地図プレビュー (上下分割) -->
                 <div class="history-views">
                   <div class="history-chart-wrapper">
@@ -553,6 +567,7 @@
                     <div class="history-section-title">
                       <span data-i18n="history.mapSectionTitle">🗺 走行ルート軌跡 (Forza Horizon 6 マップ)</span>
                       <div class="history-map-tools">
+                        <span id="histMapRaceLegend" class="hist-map-race-legend hidden"></span>
                         <button id="btnFollowHistoryPoint" class="btn-subaction-small active">📍 自動追従: ON</button>
                         <button id="btnFitHistoryRoute" class="btn-subaction-small" data-i18n="history.fitRouteBtn"
                           data-i18n-title="history.fitRouteBtnTitle" title="ルート全体を表示領域にフィット">🔍 全体表示</button>
@@ -695,7 +710,7 @@
           <span>GPX保存完了: </span>
           <a id="btnOpenFolder" href="#">[フォルダを開く]</a>
         </div>
-        <span id="appVersion" class="app-version" title="HorizonCycling Studio Version">v1.5.0</span>
+        <span id="appVersion" class="app-version" title="HorizonCycling Studio Version">v1.5.5</span>
       </div>
     </footer>
 

@@ -48,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const recText = document.getElementById('recText');
   const sessionTimer = document.getElementById('sessionTimer');
   const autoPauseBadge = document.getElementById('autoPauseBadge');
+  const raceLiveBadge = document.getElementById('raceLiveBadge');
   const modeSelect = document.getElementById('modeSelect');
   const btnFinishSession = document.getElementById('btnFinishSession');
 
@@ -62,6 +63,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const coordDisplay = document.getElementById('coordDisplay');
 
   // プロファイル統計・コントロール
+  const profRaceStatus = document.getElementById('profRaceStatus');
+  const profRaceVal = document.getElementById('profRaceVal');
   const profCurEle = document.getElementById('profCurEle');
   const profSpeed = document.getElementById('profSpeed');
   const profPower = document.getElementById('profPower');
@@ -1252,7 +1255,51 @@ document.addEventListener('DOMContentLoaded', () => {
       profTss.title = `TSS: ${tssVal.toFixed(1)} | NP: ${npVal}W | IF: ${ifVal}`;
     }
     const wkTarget = (s.IsWorkoutActive && s.Workout && s.Workout.State === 'Running') ? (s.Workout.TargetWatts || 0) : 0;
-    elevationChart.update(s.ElevationMeters, s.TotalDistanceKm, s.CarSpeedKmh, s.TargetSpeedKmh, s.Power, s.HeartRate, wkTarget);
+    const isInRace = !!s.IsInRace;
+    const raceInfo = {
+      isInRace,
+      raceIndex: s.RaceSegmentIndex || 0,
+      racePosition: s.RacePosition || 0,
+      lapNumber: s.LapNumber || 0,
+      raceTimeSec: s.CurrentRaceTimeSec || 0
+    };
+    const isEnLang = window.i18n && window.i18n.getLanguage() === 'en';
+    const formatRaceShortTime = (sec) => {
+      if (!sec || sec <= 0) return '';
+      const total = Math.floor(sec);
+      const m = Math.floor(total / 60);
+      const ss = total % 60;
+      return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+    };
+    const raceParts = [];
+    if (isInRace) {
+      raceParts.push(`🏁 ${isEnLang ? 'RACE' : 'レース'} #${raceInfo.raceIndex || 1}`);
+      if (raceInfo.racePosition > 0) raceParts.push(isEnLang ? `P${raceInfo.racePosition}` : `${raceInfo.racePosition}位`);
+      if (raceInfo.lapNumber > 0) raceParts.push(`Lap ${raceInfo.lapNumber + 1}`);
+      const rt = formatRaceShortTime(raceInfo.raceTimeSec);
+      if (rt) raceParts.push(rt);
+    }
+    if (raceLiveBadge) {
+      if (isInRace) {
+        const badgeParts = [`🏁 ${isEnLang ? 'RACE' : 'レース'}`];
+        if (raceInfo.racePosition > 0) badgeParts.push(isEnLang ? `P${raceInfo.racePosition}` : `${raceInfo.racePosition}位`);
+        const rt = formatRaceShortTime(raceInfo.raceTimeSec);
+        if (rt) badgeParts.push(rt);
+        raceLiveBadge.textContent = badgeParts.join(' ');
+        raceLiveBadge.classList.remove('hidden');
+      } else {
+        raceLiveBadge.classList.add('hidden');
+      }
+    }
+    if (profRaceStatus && profRaceVal) {
+      if (isInRace) {
+        profRaceVal.textContent = raceParts.join(' · ');
+        profRaceStatus.classList.remove('hidden');
+      } else {
+        profRaceStatus.classList.add('hidden');
+      }
+    }
+    elevationChart.update(s.ElevationMeters, s.TotalDistanceKm, s.CarSpeedKmh, s.TargetSpeedKmh, s.Power, s.HeartRate, wkTarget, raceInfo);
 
     // 9. ステータスインジケーター
     bleDot.className = `status-dot ${s.IsBleConnected ? 'connected' : 'disconnected'}`;
@@ -1318,7 +1365,15 @@ document.addEventListener('DOMContentLoaded', () => {
       appendLog('[SESSION] 走行データがないため保存をスキップしました');
     }
     if (historyController) {
-      historyController.refreshList();
+      let savedFileName = null;
+      const savedPath = summary && (summary.SavedJsonPath || summary.SavedFilePath);
+      if (savedPath) {
+        savedFileName = savedPath.split(/[\\/]/).pop() || null;
+        if (savedFileName && savedFileName.toLowerCase().endsWith('.gpx')) {
+          savedFileName = savedFileName.slice(0, -4) + '.json';
+        }
+      }
+      historyController.refreshList(savedFileName);
     }
   }
 

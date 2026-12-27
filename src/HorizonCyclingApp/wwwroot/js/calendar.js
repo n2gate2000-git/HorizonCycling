@@ -357,7 +357,7 @@ class ActivityCalendarController {
 
             chip.innerHTML = `
               <div class="cal-chip-top">
-                <span class="cal-chip-dist">${distStr}</span>
+                <span class="cal-chip-dist">${distStr}${item.RaceCount > 0 ? '<span class="cal-chip-race" title="Race">🏁</span>' : ''}</span>
                 <span class="cal-chip-time">${durationStr}</span>
               </div>
               <div class="cal-chip-sub">
@@ -520,7 +520,7 @@ class ActivityCalendarController {
 
       card.innerHTML = `
         <div class="cal-dcard-header">
-          <span class="cal-dcard-title">🚴 ${titleText}</span>
+          <span class="cal-dcard-title">🚴 ${titleText}${item.RaceCount > 0 ? `<span class="cal-dcard-race">🏁 ${isEn ? `${item.RaceCount} Race${item.RaceCount > 1 ? 's' : ''}` : `レース ${item.RaceCount}区間`}</span>` : ''}</span>
           <span class="cal-dcard-time">🕒 ${timeStr} スタート</span>
         </div>
         <div class="cal-dcard-stats-grid">

@@ -31,6 +31,48 @@ namespace HorizonCyclingBridge.Telemetry
         /// <summary>ワークアウト実行中のブロック番号。非実行時は null (JSON 出力なし)</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public int? WorkoutSegmentIndex { get; set; }
+
+        /// <summary>レースイベント中フラグ。非レース時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsInRace { get; set; }
+
+        /// <summary>セッション内のレース区間連番 (1始まり)。非レース時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? RaceIndex { get; set; }
+
+        /// <summary>レース中の現在順位 (1以上)。未取得/非レース時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? RacePosition { get; set; }
+
+        /// <summary>レース中のラップ番号 (生値 0始まり)。非レース時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int? LapNumber { get; set; }
+
+        /// <summary>レース経過時間 (秒)。非レース時は null (JSON 出力なし)</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public double? RaceTimeSec { get; set; }
+    }
+
+    /// <summary>走行セッション内のレース区間サマリー</summary>
+    public class RaceSegmentRecord
+    {
+        public int Index { get; set; }
+        public double StartElapsedSec { get; set; }
+        public double EndElapsedSec { get; set; }
+        public double DurationSec { get; set; }
+        public double StartDistanceKm { get; set; }
+        public double EndDistanceKm { get; set; }
+        public double DistanceKm { get; set; }
+        public double ElevationGainM { get; set; }
+        public double AvgSpeedKmh { get; set; }
+        public double MaxSpeedKmh { get; set; }
+        public double AvgPowerWatts { get; set; }
+        public double MaxPowerWatts { get; set; }
+        public double AvgHeartRate { get; set; }
+        public int BestPosition { get; set; }
+        public int FinishPosition { get; set; }
+        public int MaxLapNumber { get; set; }
+        public double MaxRaceTimeSec { get; set; }
     }
 
     /// <summary>ワークアウト内ブロック別の記録結果</summary>
@@ -100,6 +142,7 @@ namespace HorizonCyclingBridge.Telemetry
         public string SavedFilePath { get; set; } = "";
         public string SavedJsonPath { get; set; } = "";
         public WorkoutRecord? Workout { get; set; }
+        public List<RaceSegmentRecord>? Races { get; set; }
     }
 
     public class SessionManager
@@ -378,6 +421,13 @@ namespace HorizonCyclingBridge.Telemetry
         private double? _pendingWorkoutTarget;
         private int? _pendingWorkoutSegment;
 
+        // レース記録用コンテキスト
+        private bool _pendingIsInRace;
+        private int? _pendingRaceIndex;
+        private int? _pendingRacePosition;
+        private int? _pendingLapNumber;
+        private double? _pendingRaceTimeSec;
+
         /// <summary>ワークアウト開始を登録する (セッション開始前後どちらでも可)</summary>
         public void BeginWorkoutRecord(HorizonCyclingBridge.Workout.WorkoutDefinition def, double ftp)
         {
@@ -403,6 +453,152 @@ namespace HorizonCyclingBridge.Telemetry
                 _pendingWorkoutTarget = targetWatts;
                 _pendingWorkoutSegment = segmentIndex;
             }
+        }
+
+        /// <summary>次回 AddTrackPoint に付与するレース状態を設定 (非レース時は全項目 null でクリア)</summary>
+        public void SetRacePointContext(bool isInRace, int? raceIndex = null, int? racePosition = null, int? lapNumber = null, double? raceTimeSec = null)
+        {
+            lock (_lock)
+            {
+                if (!isInRace)
+                {
+                    _pendingIsInRace = false;
+                    _pendingRaceIndex = null;
+                    _pendingRacePosition = null;
+                    _pendingLapNumber = null;
+                    _pendingRaceTimeSec = null;
+                    return;
+                }
+
+                _pendingIsInRace = true;
+                _pendingRaceIndex = raceIndex;
+                _pendingRacePosition = (racePosition.HasValue && racePosition.Value > 0) ? racePosition.Value : null;
+                _pendingLapNumber = lapNumber;
+                _pendingRaceTimeSec = raceTimeSec.HasValue ? Math.Round(raceTimeSec.Value, 1) : null;
+            }
+        }
+
+        /// <summary>トラックポイントから連続するレース区間を集計する。レース点がなければ null</summary>
+        public static List<RaceSegmentRecord>? BuildRaceRecords(IReadOnlyList<TrackPoint> points)
+        {
+            if (points == null || points.Count == 0) return null;
+
+            DateTime t0 = points[0].Timestamp;
+            var segments = new List<(int index, List<TrackPoint> pts)>();
+            List<TrackPoint>? currentPts = null;
+            int currentIdx = 0;
+
+            foreach (var p in points)
+            {
+                if (p.IsInRace == true)
+                {
+                    int idx = p.RaceIndex ?? 1;
+                    if (currentPts == null || currentIdx != idx)
+                    {
+                        currentPts = new List<TrackPoint>();
+                        currentIdx = idx;
+                        segments.Add((idx, currentPts));
+                    }
+                    currentPts.Add(p);
+                }
+                else
+                {
+                    currentPts = null;
+                    currentIdx = 0;
+                }
+            }
+
+            if (segments.Count == 0) return null;
+
+            var records = new List<RaceSegmentRecord>(segments.Count);
+            foreach (var (_, segPts) in segments)
+            {
+                int seqIndex = records.Count + 1;
+                var first = segPts[0];
+                var last = segPts[segPts.Count - 1];
+
+                double startElapsed = Math.Max(0.0, (first.Timestamp - t0).TotalSeconds);
+                double endElapsed = Math.Max(startElapsed, (last.Timestamp - t0).TotalSeconds);
+                double maxRaceTime = 0.0;
+                double sumSpeed = 0.0, maxSpeed = 0.0;
+                double sumPower = 0.0, maxPower = 0.0;
+                double sumHr = 0.0;
+                int hrCount = 0;
+                int bestPos = 0, finishPos = 0, maxLap = 0;
+                double elevGain = 0.0;
+
+                for (int i = 0; i < segPts.Count; i++)
+                {
+                    var pt = segPts[i];
+                    pt.RaceIndex = seqIndex;
+                    sumSpeed += pt.SpeedKmh;
+                    if (pt.SpeedKmh > maxSpeed) maxSpeed = pt.SpeedKmh;
+
+                    sumPower += pt.Power;
+                    if (pt.Power > maxPower) maxPower = pt.Power;
+
+                    if (pt.HeartRate > 0)
+                    {
+                        sumHr += pt.HeartRate;
+                        hrCount++;
+                    }
+
+                    if (pt.RacePosition.HasValue && pt.RacePosition.Value > 0)
+                    {
+                        int pos = pt.RacePosition.Value;
+                        if (bestPos == 0 || pos < bestPos) bestPos = pos;
+                        finishPos = pos;
+                    }
+
+                    if (pt.LapNumber.HasValue && pt.LapNumber.Value > maxLap)
+                    {
+                        maxLap = pt.LapNumber.Value;
+                    }
+
+                    if (pt.RaceTimeSec.HasValue && pt.RaceTimeSec.Value > maxRaceTime)
+                    {
+                        maxRaceTime = pt.RaceTimeSec.Value;
+                    }
+
+                    if (i > 0 && !pt.IsTeleport)
+                    {
+                        double dEle = pt.Elevation - segPts[i - 1].Elevation;
+                        if (dEle > 0.0) elevGain += dEle;
+                    }
+                }
+
+                double tsDuration = (last.Timestamp - first.Timestamp).TotalSeconds;
+                double durationSec = tsDuration > 0.0
+                    ? tsDuration
+                    : (maxRaceTime > 0.0 ? maxRaceTime : segPts.Count);
+
+                double startDist = Math.Round(first.DistanceKm, 2);
+                double endDist = Math.Round(last.DistanceKm, 2);
+                double distKm = Math.Round(Math.Max(0.0, last.DistanceKm - first.DistanceKm), 2);
+
+                records.Add(new RaceSegmentRecord
+                {
+                    Index = seqIndex,
+                    StartElapsedSec = Math.Round(startElapsed, 1),
+                    EndElapsedSec = Math.Round(endElapsed, 1),
+                    DurationSec = Math.Round(durationSec, 1),
+                    StartDistanceKm = startDist,
+                    EndDistanceKm = endDist,
+                    DistanceKm = distKm,
+                    ElevationGainM = Math.Round(elevGain, 1),
+                    AvgSpeedKmh = Math.Round(sumSpeed / segPts.Count, 1),
+                    MaxSpeedKmh = Math.Round(maxSpeed, 1),
+                    AvgPowerWatts = Math.Round(sumPower / segPts.Count, 1),
+                    MaxPowerWatts = Math.Round(maxPower, 0),
+                    AvgHeartRate = hrCount > 0 ? Math.Round(sumHr / hrCount, 0) : 0.0,
+                    BestPosition = bestPos,
+                    FinishPosition = finishPos,
+                    MaxLapNumber = maxLap,
+                    MaxRaceTimeSec = Math.Round(maxRaceTime, 1)
+                });
+            }
+
+            return records;
         }
 
         /// <summary>トラックポイントからワークアウト記録を集計する。ワークアウトポイントがなければ null</summary>
@@ -494,6 +690,12 @@ namespace HorizonCyclingBridge.Telemetry
                 _cyclingRollingCount = 0;
                 _cyclingSumPower = 0.0;
                 _cyclingPowerCount = 0;
+
+                _pendingIsInRace = false;
+                _pendingRaceIndex = null;
+                _pendingRacePosition = null;
+                _pendingLapNumber = null;
+                _pendingRaceTimeSec = null;
             }
         }
 
@@ -627,7 +829,12 @@ namespace HorizonCyclingBridge.Telemetry
                     DistanceKm = distKm,
                     IsTeleport = isTeleport,
                     WorkoutTargetPower = _pendingWorkoutTarget,
-                    WorkoutSegmentIndex = _pendingWorkoutSegment
+                    WorkoutSegmentIndex = _pendingWorkoutSegment,
+                    IsInRace = _pendingIsInRace ? true : null,
+                    RaceIndex = _pendingIsInRace ? _pendingRaceIndex : null,
+                    RacePosition = _pendingIsInRace ? _pendingRacePosition : null,
+                    LapNumber = _pendingIsInRace ? _pendingLapNumber : null,
+                    RaceTimeSec = _pendingIsInRace ? _pendingRaceTimeSec : null
                 });
 
                 // 1. 従来モード用ローリング値更新（全ポイント）
@@ -900,10 +1107,16 @@ namespace HorizonCyclingBridge.Telemetry
                     }
 
                     summary.Workout = BuildWorkoutRecord(_workoutDef, _workoutFtp, _workoutCompleted, _trackPoints);
+                    summary.Races = BuildRaceRecords(_trackPoints);
                     _workoutDef = null;
                     _workoutCompleted = false;
                     _pendingWorkoutTarget = null;
                     _pendingWorkoutSegment = null;
+                    _pendingIsInRace = false;
+                    _pendingRaceIndex = null;
+                    _pendingRacePosition = null;
+                    _pendingLapNumber = null;
+                    _pendingRaceTimeSec = null;
 
                     Directory.CreateDirectory(outputDirectory);
                     string timeStampStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
@@ -1055,6 +1268,26 @@ namespace HorizonCyclingBridge.Telemetry
                     complianceTimeInTargetPct = summary.Workout.ComplianceTimeInTargetPct,
                     segments = summary.Workout.Segments
                 },
+                races = (summary.Races == null || summary.Races.Count == 0) ? null : summary.Races.ConvertAll(r => new
+                {
+                    index = r.Index,
+                    startElapsedSec = r.StartElapsedSec,
+                    endElapsedSec = r.EndElapsedSec,
+                    durationSec = r.DurationSec,
+                    startDistanceKm = r.StartDistanceKm,
+                    endDistanceKm = r.EndDistanceKm,
+                    distanceKm = r.DistanceKm,
+                    elevationGainM = r.ElevationGainM,
+                    avgSpeedKmh = r.AvgSpeedKmh,
+                    maxSpeedKmh = r.MaxSpeedKmh,
+                    avgPowerWatts = r.AvgPowerWatts,
+                    maxPowerWatts = r.MaxPowerWatts,
+                    avgHeartRate = r.AvgHeartRate,
+                    bestPosition = r.BestPosition,
+                    finishPosition = r.FinishPosition,
+                    maxLapNumber = r.MaxLapNumber,
+                    maxRaceTimeSec = r.MaxRaceTimeSec
+                }),
                 points = points
             };
 

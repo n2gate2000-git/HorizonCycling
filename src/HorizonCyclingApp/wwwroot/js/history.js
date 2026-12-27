@@ -7,8 +7,14 @@ class SessionHistoryController {
   constructor() {
     this.historyList = [];
     this.selectedSession = null;
+    this.pendingSelectFileName = null;
     this.map = null;
     this.trackPolyline = null;
+    this.racePolyline = null;
+    this.raceSegmentLatLngs = new Map();
+    this.currentRaces = [];
+    this.raceBands = [];
+    this.histMapRaceLegend = null;
     this.hoverMarker = null;
     this.hoverOuter = null;
     this.hoverDot = null;
@@ -117,6 +123,7 @@ class SessionHistoryController {
     this.btnOpenActivitiesDir = document.getElementById('btnOpenActivitiesDir');
     this.btnOpenSelectedGpx = document.getElementById('btnOpenSelectedGpx');
     this.btnDeleteSelectedSession = document.getElementById('btnDeleteSelectedSession');
+    this.histMapRaceLegend = document.getElementById('histMapRaceLegend');
 
     // ボタンリスナー
     if (this.btnRefreshHistory) {
@@ -211,6 +218,8 @@ class SessionHistoryController {
       if (this.currentPoints && this.currentPoints.length > 0) {
         this.renderHrZoneDistribution(this.currentPoints);
         this.renderPowerZoneDistribution(this.currentPoints, this.currentDetailSummary);
+        this.renderRaceSummary(this.currentRaces);
+        this.updateMapRaceLegend(this.raceSegmentLatLngs.size > 0);
         this.renderChartData(this.currentPoints);
       }
     });
@@ -437,10 +446,18 @@ class SessionHistoryController {
     if (!this.map || !this.currentPoints || this.currentPoints.length === 0) return;
 
     if (this.trackPolyline) this.map.removeLayer(this.trackPolyline);
+    if (this.racePolyline) {
+      this.map.removeLayer(this.racePolyline);
+      this.racePolyline = null;
+    }
+    this.raceSegmentLatLngs.clear();
     this.hideHoverPointOnMap();
 
     const segments = [];
     let currentSeg = [];
+    const raceSegments = [];
+    let currentRaceSeg = [];
+    let currentRaceIdx = 0;
 
     for (let i = 0; i < this.currentPoints.length; i++) {
       const pt = this.currentPoints[i];
@@ -460,12 +477,13 @@ class SessionHistoryController {
       const latLng = this.pixelToLatLng(px, py);
       const isTeleportFlag = (pt.IsTeleport === true || pt.isTeleport === true);
 
+      let isJump = false;
       if (currentSeg.length > 0) {
         const last = currentSeg[currentSeg.length - 1];
         const dist = Math.hypot(latLng.lat - last.lat, latLng.lng - last.lng);
 
         // リアルタイム追跡(map.js)と同一のファストトラベル判定 (45px以上のジャンプまたはテレポートフラグ)
-        const isJump = isTeleportFlag || (dist >= 45.0);
+        isJump = isTeleportFlag || (dist >= 45.0);
 
         if (isJump) {
           // 移動前の軌跡セグメントを保存し、新しいセグメントを開始（直線を描かない）
@@ -477,13 +495,42 @@ class SessionHistoryController {
       } else {
         currentSeg.push(latLng);
       }
+
+      if (pt.IsInRace === true) {
+        const rIdx = pt.RaceIndex || 1;
+        if (!this.raceSegmentLatLngs.has(rIdx)) {
+          this.raceSegmentLatLngs.set(rIdx, []);
+        }
+        this.raceSegmentLatLngs.get(rIdx).push(latLng);
+
+        if (currentRaceSeg.length === 0) {
+          currentRaceSeg = [latLng];
+          currentRaceIdx = rIdx;
+        } else if (isJump || rIdx !== currentRaceIdx) {
+          raceSegments.push(currentRaceSeg);
+          currentRaceSeg = [latLng];
+          currentRaceIdx = rIdx;
+        } else {
+          currentRaceSeg.push(latLng);
+        }
+      } else if (currentRaceSeg.length > 0) {
+        raceSegments.push(currentRaceSeg);
+        currentRaceSeg = [];
+        currentRaceIdx = 0;
+      }
     }
 
     if (currentSeg.length > 0) {
       segments.push(currentSeg);
     }
+    if (currentRaceSeg.length > 0) {
+      raceSegments.push(currentRaceSeg);
+    }
 
-    if (segments.length === 0) return;
+    if (segments.length === 0) {
+      this.updateMapRaceLegend(false);
+      return;
+    }
 
     // Leaflet L.polyline は配列の配列（セグメントリスト）を渡すとセグメント間を繋がずに描画
     this.trackPolyline = L.polyline(segments, {
@@ -494,10 +541,50 @@ class SessionHistoryController {
       smoothFactor: 1.0
     }).addTo(this.map);
 
+    if (raceSegments.length > 0) {
+      this.racePolyline = L.polyline(raceSegments, {
+        color: '#ef4444',
+        weight: 5,
+        opacity: 0.95,
+        lineJoin: 'round',
+        smoothFactor: 1.0
+      }).addTo(this.map);
+    }
+
+    this.updateMapRaceLegend(raceSegments.length > 0);
+
     if (shouldFitBounds) {
       setTimeout(() => {
         this.fitRouteBounds();
       }, 80);
+    }
+  }
+
+  updateMapRaceLegend(hasRace) {
+    if (!this.histMapRaceLegend) return;
+    if (!hasRace) {
+      this.histMapRaceLegend.classList.add('hidden');
+      this.histMapRaceLegend.innerHTML = '';
+      return;
+    }
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    const frLabel = (window.i18n && window.i18n.t) ? window.i18n.t('history.mapLegendFreeroam') : (isEn ? 'Freeroam' : 'フリーライド');
+    const raceLabel = (window.i18n && window.i18n.t) ? window.i18n.t('history.mapLegendRace') : (isEn ? 'Race Segment' : 'レース区間');
+    this.histMapRaceLegend.innerHTML = `
+      <span class="hist-map-legend-item"><span class="hist-map-legend-line freeroam"></span>${this.escapeHtml(frLabel)}</span>
+      <span class="hist-map-legend-item"><span class="hist-map-legend-line race"></span>${this.escapeHtml(raceLabel)}</span>
+    `;
+    this.histMapRaceLegend.classList.remove('hidden');
+  }
+
+  focusRaceSegmentOnMap(raceIndex) {
+    if (!this.map) return;
+    const pts = this.raceSegmentLatLngs.get(raceIndex);
+    if (!pts || pts.length === 0) return;
+    const bounds = L.latLngBounds(pts);
+    if (bounds.isValid()) {
+      this.map.invalidateSize();
+      this.map.fitBounds(bounds, { padding: [45, 45], maxZoom: 2 });
     }
   }
 
@@ -543,6 +630,47 @@ class SessionHistoryController {
     eleGradient.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
 
     const self = this;
+    const raceBandPlugin = {
+      id: 'raceBands',
+      beforeDatasetsDraw(chart) {
+        const bands = self.raceBands;
+        if (!bands || bands.length === 0) return;
+        const xScale = chart.scales.x;
+        const area = chart.chartArea;
+        if (!xScale || !area) return;
+        const hasWorkout = self.workoutBands && self.workoutBands.length > 0;
+        const c = chart.ctx;
+        c.save();
+        c.beginPath();
+        c.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+        c.clip();
+        bands.forEach((b) => {
+          let px0 = xScale.getPixelForValue(b.x0);
+          let px1 = xScale.getPixelForValue(b.x1);
+          if (px1 - px0 < 6) {
+            px0 = Math.max(area.left, px0 - 3);
+            px1 = Math.min(area.right, px0 + 6);
+          }
+          px0 = Math.max(area.left, px0);
+          px1 = Math.min(area.right, px1);
+          if (!(px1 > px0)) return;
+          c.fillStyle = 'rgba(239, 68, 68, 0.14)';
+          c.fillRect(px0, area.top, px1 - px0, area.bottom - area.top);
+          c.fillStyle = 'rgba(239, 68, 68, 0.85)';
+          c.fillRect(px0, area.top, px1 - px0, 3);
+          const w = px1 - px0;
+          if (w >= 24) {
+            c.fillStyle = '#fca5a5';
+            c.font = 'bold 10px Roboto Mono, monospace';
+            const label = w >= 76 ? `🏁 RACE #${b.index}` : `🏁 R${b.index}`;
+            const labelY = hasWorkout ? (area.bottom - 6) : (area.top + 14);
+            c.fillText(label, px0 + 4, labelY);
+          }
+        });
+        c.restore();
+      }
+    };
+
     const workoutBandPlugin = {
       id: 'workoutBands',
       beforeDatasetsDraw(chart) {
@@ -659,7 +787,7 @@ class SessionHistoryController {
           }
         ]
       },
-      plugins: [workoutBandPlugin],
+      plugins: [raceBandPlugin, workoutBandPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -809,6 +937,18 @@ class SessionHistoryController {
                 }
                 return items[0].label;
               },
+              afterTitle: (items) => {
+                if (!items.length) return '';
+                const isEnNow = window.i18n && window.i18n.getLanguage() === 'en';
+                const idx = items[0].dataIndex;
+                const pt = this.chartPoints && this.chartPoints[idx];
+                if (!pt || pt.IsInRace !== true) return '';
+                const parts = [`🏁 ${isEnNow ? 'RACE' : 'レース'} #${pt.RaceIndex || 1}`];
+                if (pt.RacePosition > 0) parts.push(isEnNow ? `P${pt.RacePosition}` : `${pt.RacePosition}位`);
+                if (pt.LapNumber > 0) parts.push(`Lap ${pt.LapNumber + 1}`);
+                if (pt.RaceTimeSec > 0) parts.push(this.formatElapsed(pt.RaceTimeSec));
+                return parts.join(' | ');
+              },
               label: (context) => {
                 const isEnNow = window.i18n && window.i18n.getLanguage() === 'en';
                 const val = context.parsed.y;
@@ -884,7 +1024,10 @@ class SessionHistoryController {
     this.chart.update('none');
   }
 
-  refreshList() {
+  refreshList(selectFileName = null) {
+    if (selectFileName) {
+      this.pendingSelectFileName = selectFileName;
+    }
     if (this.listContainer) {
       const isEn = window.i18n && window.i18n.getLanguage() === 'en';
       this.listContainer.innerHTML = `<div class="history-loading">${isEn ? 'Loading history...' : '履歴を読み込み中...'}</div>`;
@@ -928,6 +1071,7 @@ class SessionHistoryController {
           <span class="h-card-time">⏱ ${movingTimeStr}</span>
         </div>
         ${item.WorkoutTitle ? `<div class="h-card-workout" title="${this.escapeHtml(item.WorkoutTitle)}">🏋 ${this.escapeHtml(item.WorkoutTitle)}</div>` : ''}
+        ${item.RaceCount > 0 ? `<div class="h-card-race">🏁 ${isEn ? `${item.RaceCount} Race${item.RaceCount > 1 ? 's' : ''}` : `レース ${item.RaceCount}区間`} (${(item.RaceDistanceKm || 0).toFixed(1)} km / ${this.formatSeconds(item.RaceDurationSec || 0)})</div>` : ''}
         <div class="h-card-stats">
           <div class="h-stat-mini">
             <span class="h-stat-mini-label">${isEn ? 'Distance' : '距離'}</span>
@@ -954,6 +1098,18 @@ class SessionHistoryController {
 
       this.listContainer.appendChild(card);
     });
+
+    // 保存直後など自動選択が予約されている場合は該当セッションを優先選択
+    if (this.pendingSelectFileName) {
+      const pendingTarget = this.historyList.find(
+        x => x.FileName && x.FileName.toLowerCase() === this.pendingSelectFileName.toLowerCase()
+      );
+      if (pendingTarget) {
+        this.pendingSelectFileName = null;
+        this.selectSession(pendingTarget);
+        return;
+      }
+    }
 
     // 選択されていない場合、先頭（最新）を自動選択
     if (this.selectedSession) {
@@ -1025,18 +1181,31 @@ class SessionHistoryController {
   }
 
   selectSession(item) {
+    if (
+      this.pendingSelectFileName &&
+      item &&
+      item.FileName &&
+      item.FileName.toLowerCase() !== this.pendingSelectFileName.toLowerCase()
+    ) {
+      this.pendingSelectFileName = null;
+    }
     this.selectedSession = item;
     this.hideHoverPointOnMap();
 
     // リストの選択ハイライト更新
-    const cards = this.listContainer.querySelectorAll('.history-card');
-    cards.forEach((c, idx) => {
-      if (this.historyList[idx] && this.historyList[idx].FileName === item.FileName) {
-        c.classList.add('active');
-      } else {
-        c.classList.remove('active');
-      }
-    });
+    if (this.listContainer) {
+      const cards = this.listContainer.querySelectorAll('.history-card');
+      cards.forEach((c, idx) => {
+        if (this.historyList[idx] && this.historyList[idx].FileName === item.FileName) {
+          c.classList.add('active');
+          if (typeof c.scrollIntoView === 'function') {
+            c.scrollIntoView({ block: 'nearest' });
+          }
+        } else {
+          c.classList.remove('active');
+        }
+      });
+    }
 
     // 詳細表示
     if (this.emptyState) this.emptyState.classList.add('hidden');
@@ -1059,6 +1228,11 @@ class SessionHistoryController {
     this.currentDetailSummary = data.summary || null;
     this.currentWorkout = data.workout || null;
     this.renderWorkoutSummary(this.currentWorkout);
+
+    this.currentRaces = (Array.isArray(data.races) && data.races.length > 0)
+      ? data.races
+      : this.buildFallbackRaceRecords(points);
+    this.renderRaceSummary(this.currentRaces);
 
     // 1. 地図にトラックポイント描画 (リアルタイムマップ追跡の位置合わせと完全に一致)
     this.redrawTrack(true);
@@ -1115,10 +1289,9 @@ class SessionHistoryController {
     let lastElapsedSec = 0;
     let lastDistKm = 0;
 
-    // 350点程度にダウンサンプリング（高頻度記録でもスムーズ描画）
-    const step = Math.max(1, Math.ceil(points.length / 350));
-
-    const addChartPoint = (pt, idx) => {
+    // 全ポイントの経過秒・距離を事前計算（レース帯をダウンサンプリングに依存せず正確に生成するため）
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
       let elapsedSec = 0;
       if (hasValidTimestamps && startMs !== null) {
         const ptTime = pt.Timestamp ?? pt.timestamp ?? pt.time;
@@ -1126,15 +1299,13 @@ class SessionHistoryController {
         if (!isNaN(t) && t >= startMs) {
           elapsedSec = Math.round((t - startMs) / 1000);
         } else {
-          elapsedSec = idx;
+          elapsedSec = i;
         }
       } else if (this.selectedSession && this.selectedSession.MovingDurationSec > 0) {
-        elapsedSec = Math.round((idx / (points.length - 1 || 1)) * this.selectedSession.MovingDurationSec);
+        elapsedSec = Math.round((i / (points.length - 1 || 1)) * this.selectedSession.MovingDurationSec);
       } else {
-        elapsedSec = idx;
+        elapsedSec = i;
       }
-
-      // 単調増加を保証
       elapsedSec = Math.max(lastElapsedSec, elapsedSec);
       lastElapsedSec = elapsedSec;
       pt._elapsedSec = elapsedSec;
@@ -1143,6 +1314,34 @@ class SessionHistoryController {
       distKm = Math.max(lastDistKm, distKm);
       lastDistKm = distKm;
       pt._distKm = distKm;
+    }
+
+    // レース区間帯 (全ポイント基準で算出し、距離/時間軸切替に自動追従)
+    this.raceBands = [];
+    {
+      const xOf = (p) => this.chartAxisMode === 'time' ? p._elapsedSec : p._distKm;
+      let curBand = null;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p.IsInRace === true) {
+          const rIdx = p.RaceIndex || 1;
+          if (!curBand || curBand.index !== rIdx) {
+            curBand = { index: rIdx, x0: xOf(p), x1: xOf(p) };
+            this.raceBands.push(curBand);
+          }
+          curBand.x1 = xOf(p);
+        } else {
+          curBand = null;
+        }
+      }
+    }
+
+    // 350点程度にダウンサンプリング（高頻度記録でもスムーズ描画、レース境界点は必ず含める）
+    const step = Math.max(1, Math.ceil(points.length / 350));
+
+    const addChartPoint = (pt) => {
+      const elapsedSec = pt._elapsedSec;
+      const distKm = pt._distKm;
 
       this.chartPoints.push(pt);
 
@@ -1167,11 +1366,17 @@ class SessionHistoryController {
       }
     };
 
-    for (let i = 0; i < points.length; i += step) {
-      addChartPoint(points[i], i);
-    }
-    if ((points.length - 1) % step !== 0 && points.length > 1) {
-      addChartPoint(points[points.length - 1], points.length - 1);
+    for (let i = 0; i < points.length; i++) {
+      const isFirst = i === 0;
+      const isLast = i === points.length - 1;
+      const isSample = (i % step === 0);
+      const isRaceBoundary = i > 0 && (
+        (points[i].IsInRace === true) !== (points[i - 1].IsInRace === true) ||
+        (points[i].IsInRace === true && (points[i].RaceIndex || 1) !== (points[i - 1].RaceIndex || 1))
+      );
+      if (isFirst || isLast || isSample || isRaceBoundary) {
+        addChartPoint(points[i]);
+      }
     }
 
     // ワークアウトのブロック区間 (連続する同一ブロック番号を1帯とする)
@@ -1318,6 +1523,132 @@ class SessionHistoryController {
     section.classList.remove('hidden');
   }
 
+  // data.races 未存在時のフォールバック集計
+  buildFallbackRaceRecords(points) {
+    if (!points || points.length === 0) return [];
+    const t0 = points[0].Timestamp ? new Date(points[0].Timestamp).getTime() : NaN;
+    const groups = [];
+    let cur = null;
+    for (const p of points) {
+      if (p.IsInRace === true) {
+        const idx = p.RaceIndex || 1;
+        if (!cur || cur.index !== idx) {
+          cur = { index: idx, pts: [] };
+          groups.push(cur);
+        }
+        cur.pts.push(p);
+      } else {
+        cur = null;
+      }
+    }
+    return groups.map(g => {
+      const first = g.pts[0];
+      const last = g.pts[g.pts.length - 1];
+      const ft = first.Timestamp ? new Date(first.Timestamp).getTime() : NaN;
+      const lt = last.Timestamp ? new Date(last.Timestamp).getTime() : NaN;
+      const startElapsedSec = (!isNaN(t0) && !isNaN(ft)) ? Math.max(0, (ft - t0) / 1000) : 0;
+      const durationSec = (!isNaN(ft) && !isNaN(lt) && lt > ft) ? (lt - ft) / 1000 : g.pts.length;
+      const startDistanceKm = first.DistanceKm ?? first.distKm ?? 0;
+      const endDistanceKm = last.DistanceKm ?? last.distKm ?? startDistanceKm;
+      let sumSpd = 0, sumPwr = 0, elevGain = 0, bestPos = 0, finishPos = 0, maxLap = 0;
+      g.pts.forEach((pt, i) => {
+        sumSpd += pt.SpeedKmh ?? pt.speed ?? 0;
+        sumPwr += pt.Power ?? pt.power ?? 0;
+        if (pt.RacePosition > 0) {
+          if (bestPos === 0 || pt.RacePosition < bestPos) bestPos = pt.RacePosition;
+          finishPos = pt.RacePosition;
+        }
+        if ((pt.LapNumber || 0) > maxLap) maxLap = pt.LapNumber;
+        if (i > 0 && !pt.IsTeleport) {
+          const dEle = (pt.Elevation ?? 0) - (g.pts[i - 1].Elevation ?? 0);
+          if (dEle > 0) elevGain += dEle;
+        }
+      });
+      return {
+        index: g.index,
+        startElapsedSec,
+        durationSec,
+        startDistanceKm,
+        endDistanceKm,
+        distanceKm: Math.max(0, endDistanceKm - startDistanceKm),
+        elevationGainM: elevGain,
+        avgSpeedKmh: sumSpd / g.pts.length,
+        avgPowerWatts: sumPwr / g.pts.length,
+        bestPosition: bestPos,
+        finishPosition: finishPos,
+        maxLapNumber: maxLap
+      };
+    });
+  }
+
+  // レース区間サマリーカードを描画 (未実施・旧ログでは非表示)
+  renderRaceSummary(races) {
+    const section = document.getElementById('histRaceSection');
+    const summaryEl = document.getElementById('histRaceSummary');
+    const body = document.getElementById('histRaceBody');
+    if (!section || !body) return;
+    if (!races || races.length === 0) {
+      section.classList.add('hidden');
+      if (summaryEl) summaryEl.textContent = '';
+      body.innerHTML = '';
+      return;
+    }
+
+    const isEn = window.i18n && window.i18n.getLanguage() === 'en';
+    const totalDur = races.reduce((s, r) => s + (r.durationSec || 0), 0);
+    const totalDist = races.reduce((s, r) => s + (r.distanceKm || 0), 0);
+    if (summaryEl) {
+      summaryEl.textContent = isEn
+        ? `${races.length} Race${races.length > 1 ? 's' : ''} | ${this.formatSeconds(totalDur)} | ${totalDist.toFixed(2)} km`
+        : `計 ${races.length}区間 | ${this.formatSeconds(totalDur)} | ${totalDist.toFixed(2)} km`;
+    }
+
+    const rows = races.map((r) => {
+      const posText = r.finishPosition > 0
+        ? (isEn ? `P${r.finishPosition}` : `${r.finishPosition}位`) + (r.bestPosition > 0 && r.bestPosition < r.finishPosition ? (isEn ? ` (Best P${r.bestPosition})` : ` (最高${r.bestPosition}位)`) : '')
+        : '--';
+      const lapText = r.maxLapNumber > 0
+        ? `${r.maxLapNumber + 1} ${isEn ? 'Laps' : '周'}`
+        : (isEn ? 'Sprint / Race' : 'スプリント/レース');
+      return `<tr class="hist-race-row" data-race-index="${r.index}" title="${isEn ? 'Click to focus on map' : 'クリックしてマップ上でこの区間を表示'}">
+        <td><span class="hist-race-badge">🏁 #${r.index}</span></td>
+        <td>${this.formatElapsed(r.startElapsedSec || 0, (this.maxSessionSec || 0) >= 3600)}</td>
+        <td>${this.formatSeconds(r.durationSec || 0)}</td>
+        <td>${(r.distanceKm || 0).toFixed(2)} km</td>
+        <td>+${Math.round(r.elevationGainM || 0)} m</td>
+        <td>${(r.avgSpeedKmh || 0).toFixed(1)} km/h</td>
+        <td>${Math.round(r.avgPowerWatts || 0)} W</td>
+        <td>${posText}</td>
+        <td>${lapText}</td>
+      </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+      <table class="hist-race-table">
+        <thead><tr>
+          <th>#</th>
+          <th>${isEn ? 'Start' : '開始'}</th>
+          <th>${isEn ? 'Duration' : '時間'}</th>
+          <th>${isEn ? 'Distance' : '距離'}</th>
+          <th>${isEn ? 'Elev Gain' : '獲得標高'}</th>
+          <th>${isEn ? 'Avg Speed' : '平均速度'}</th>
+          <th>${isEn ? 'Avg Power' : '平均パワー'}</th>
+          <th>${isEn ? 'Rank' : '順位'}</th>
+          <th>${isEn ? 'Type / Laps' : '種別/ラップ'}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    body.querySelectorAll('.hist-race-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const idx = parseInt(row.getAttribute('data-race-index'), 10);
+        if (!isNaN(idx)) this.focusRaceSegmentOnMap(idx);
+      });
+    });
+
+    section.classList.remove('hidden');
+  }
+
   // 走行プロファイル推移のホバー位置に対応するポイントをマップ上にハイライト表示
   showHoverPointOnMap(index) {
     if (!this.map || !this.chartPoints || !this.chartPoints[index]) return;
@@ -1370,7 +1701,13 @@ class SessionHistoryController {
     const pwr = Math.round(pt.Power ?? pt.power ?? 0);
     const hr = Math.round(pt.HeartRate ?? pt.hr ?? 0);
     const timeStr = this.formatElapsed(pt._elapsedSec ?? 0, (this.maxSessionSec ?? 0) >= 3600);
-    let tooltipText = `⏱ ${timeStr} | 📍 ${distKm}km | ${ele}m | ${spd}km/h | ${pwr}W`;
+    let racePrefix = '';
+    if (pt.IsInRace === true) {
+      racePrefix = `🏁 R${pt.RaceIndex || 1}`;
+      if (pt.RacePosition > 0) racePrefix += ` P${pt.RacePosition}`;
+      racePrefix += ' | ';
+    }
+    let tooltipText = `${racePrefix}⏱ ${timeStr} | 📍 ${distKm}km | ${ele}m | ${spd}km/h | ${pwr}W`;
     if (hr > 0) {
       const z = window.getHrZone ? window.getHrZone(hr, this.maxHeartRate, this.restingHeartRate) : null;
       tooltipText += ` | ❤️${hr}${z && z.zone > 0 ? ` (${z.shortName})` : ''}`;
@@ -1401,6 +1738,9 @@ class SessionHistoryController {
     if (success) {
       if (this.selectedSession && this.selectedSession.FileName === fileName) {
         this.selectedSession = null;
+      }
+      if (this.pendingSelectFileName && fileName && this.pendingSelectFileName.toLowerCase() === fileName.toLowerCase()) {
+        this.pendingSelectFileName = null;
       }
       this.refreshList();
     } else {

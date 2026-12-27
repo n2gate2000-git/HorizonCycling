@@ -78,7 +78,8 @@
         recentBtnTitle: "直近プロファイルを表示",
         recentDistanceTitle: "直近表示の距離を選択 (100m〜1000m)",
         allBtn: "🗺 全走行距離",
-        allBtnTitle: "スタートからの全走行プロファイルを表示"
+        allBtnTitle: "スタートからの全走行プロファイルを表示",
+        raceStatus: "レース"
       },
       workout: {
         searchPlaceholder: "🔍 ワークアウト検索...",
@@ -158,6 +159,9 @@
         hrZoneSectionTitle: "❤️ 心拍ゾーン分布 (HR Zone Distribution)",
         powerZoneSectionTitle: "⚡ パワーゾーン分布 (Power Zone Distribution)",
       workoutSectionTitle: "🏋 ワークアウト記録",
+        raceSectionTitle: "🏁 レース区間記録",
+        mapLegendFreeroam: "フリーライド",
+        mapLegendRace: "レース区間",
         mapSectionTitle: "🗺 走行ルート軌跡 (Forza Horizon 6 マップ)",
         followPointBtn: "📍 自動追従: {state}",
         fitRouteBtn: "🔍 全体表示",
@@ -416,7 +420,8 @@
         recentBtnTitle: "Show recent profile window",
         recentDistanceTitle: "Select recent distance window (100m - 1000m)",
         allBtn: "🗺 Full Route",
-        allBtnTitle: "Show full elevation profile from start"
+        allBtnTitle: "Show full elevation profile from start",
+        raceStatus: "Race"
       },
       workout: {
         searchPlaceholder: "🔍 Search workouts...",
@@ -496,6 +501,9 @@
         hrZoneSectionTitle: "❤️ HR Zone Distribution",
         powerZoneSectionTitle: "⚡ Power Zone Distribution",
       workoutSectionTitle: "🏋 Workout Record",
+        raceSectionTitle: "🏁 Race Segments",
+        mapLegendFreeroam: "Freeroam",
+        mapLegendRace: "Race Segment",
         mapSectionTitle: "🗺 Route Track (Forza Horizon 6 Map)",
         followPointBtn: "📍 Auto-follow: {state}",
         fitRouteBtn: "🔍 Fit Route",
